@@ -6,8 +6,6 @@ records audio, transcribes it locally with Qwen3-ASR on Apple Silicon, and lets
 you refine and copy prompts with Qwen3 8B. Successful recordings are archived
 automatically in local SQLite. Both workstations use the same local address.
 
-![Veda voice workstation with waveform display and an example prompt](docs/cockpit.jpg)
-
 ## Quick start
 
 You need Python 3 and [Ollama](https://ollama.com/). Start Ollama and run

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Local Chinese–English translation with Ollama.">
+  <meta name="description" content="Local Chinese–English translation and voice-to-prompt.">
   <title>Trans-Am System</title>
   <link rel="icon" href="/mark.png" type="image/png">
   <link rel="stylesheet" href="/styles.css">
@@ -52,8 +52,11 @@
       <div class="editors">
         <section class="pane pane-source" aria-labelledby="source-language">
           <div class="pane-heading">
-            <span class="pane-kind">Source</span>
-            <label id="source-language" for="source">Simplified Chinese</label>
+            <span class="drive-ring" aria-hidden="true"></span>
+            <div class="drive-language">
+              <span class="pane-kind">Source</span>
+              <label id="source-language" for="source">Simplified Chinese</label>
+            </div>
           </div>
           <textarea id="source" placeholder="Enter or paste text…" lang="zh-Hans"
             spellcheck="false" autocomplete="off"></textarea>
@@ -69,8 +72,11 @@
 
         <section class="pane pane-result" aria-labelledby="target-language">
           <div class="pane-heading">
-            <span class="pane-kind">Translation</span>
-            <label id="target-language" for="result">English</label>
+            <div class="drive-language">
+              <span class="pane-kind">Translation</span>
+              <label id="target-language" for="result">English</label>
+            </div>
+            <span class="drive-ring" aria-hidden="true"></span>
           </div>
           <textarea id="result" placeholder="Translation will appear here" lang="en" readonly></textarea>
           <div class="pane-footer result-footer">
@@ -103,17 +109,29 @@
             <span id="voice-state" class="voice-state">Checking Veda</span>
           </div>
           <div class="voice-instrument">
-            <p class="voice-timer" aria-label="Recording time"><span id="voice-timer">00:00</span><span id="voice-fraction">.0</span></p>
             <div class="signal-scope">
-              <span class="scope-label">Input signal</span>
+              <div class="scope-header">
+                <span class="scope-label">Input signal</span>
+                <p class="voice-timer" aria-label="Recording time"><span id="voice-timer">00:00</span><span id="voice-fraction">.0</span></p>
+              </div>
               <canvas id="voice-scope" width="520" height="144" aria-hidden="true"></canvas>
               <meter class="sr-only" id="voice-level" min="0" max="1" value="0" aria-label="Microphone input level"></meter>
             </div>
-            <button id="voice-record" class="primary-button record-button" type="button" disabled>
-              <span class="record-icon" aria-hidden="true"></span>
-              <span id="voice-record-label">Record</span>
-            </button>
+            <div class="voice-actions">
+              <button id="voice-record" class="primary-button record-button" type="button" disabled>
+                <span class="record-icon" aria-hidden="true"></span>
+                <span id="voice-record-label">Record</span>
+              </button>
+              <button id="voice-monitor" class="quiet-button monitor-button" type="button" aria-pressed="false"
+                aria-controls="voice-scope" title="Preview microphone input without recording" disabled>Monitor mic</button>
+            </div>
             <button id="voice-retry" class="quiet-button" type="button" hidden>Retry transcription</button>
+            <ol class="voice-stages" aria-label="Voice processing stages">
+              <li data-stage="recording">Record</li>
+              <li data-stage="transcribing">Transcribe</li>
+              <li data-stage="refining">Refine</li>
+              <li data-stage="complete">Ready</li>
+            </ol>
           </div>
         </div>
         <div class="pane pane-result voice-output">
