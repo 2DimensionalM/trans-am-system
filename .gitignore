@@ -2,5 +2,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.voice/
+.data/
 .env
 .env.*

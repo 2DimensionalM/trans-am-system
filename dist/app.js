@@ -5,18 +5,22 @@ const sourceLabel = document.querySelector("#source-language");
 const targetLabel = document.querySelector("#target-language");
 const connection = document.querySelector("#connection");
 const connectionText = document.querySelector("#connection-text");
+const retryConnection = document.querySelector("#retry-connection");
 const clearButton = document.querySelector("#clear");
 const copyButton = document.querySelector("#copy");
 const copyStatus = document.querySelector("#copy-status");
 const swapButton = document.querySelector("#swap");
+const editors = document.querySelector(".editors");
+const resultPane = document.querySelector(".pane-result");
 const translateButton = document.querySelector("#translate");
 const translateLabel = document.querySelector("#translate-label");
+const shortcut = document.querySelector("#translate kbd");
 const count = document.querySelector("#count");
 const feedback = document.querySelector("#feedback");
 
 const languages = {
-  "zh-Hans": { name: "简体中文", placeholder: "输入或粘贴中文…" },
-  en: { name: "英语", placeholder: "输入或粘贴英文…" },
+  "zh-Hans": { name: "Simplified Chinese", placeholder: "Enter or paste text…" },
+  en: { name: "English", placeholder: "Enter or paste text…" },
 };
 const encoder = new TextEncoder();
 let sourceLanguage = "zh-Hans";
@@ -28,6 +32,8 @@ let connectionError = "";
 let translationMessage = "";
 let translationFailed = false;
 
+shortcut.textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ ↵" : "Ctrl ↵";
+
 function render() {
   const overLimit = encoder.encode(source.value).length > maxBytes;
   sourceLabel.textContent = languages[sourceLanguage].name;
@@ -35,18 +41,19 @@ function render() {
   source.lang = sourceLanguage;
   result.lang = targetLanguage;
   source.placeholder = languages[sourceLanguage].placeholder;
-  result.placeholder = translating ? "正在生成译文…" : "译文会显示在这里";
+  result.placeholder = translating ? "Translating…" : "Translation will appear here";
   result.setAttribute("aria-busy", String(translating));
+  form.dataset.translating = String(translating);
   source.readOnly = translating;
   swapButton.disabled = translating;
   clearButton.disabled = translating || !source.value;
   copyButton.disabled = translating || !result.value;
   translateButton.disabled = translating || !source.value.trim() || overLimit;
-  translateLabel.textContent = translating ? "翻译中…" : "翻译";
-  count.textContent = `${Array.from(source.value).length} 字符`;
+  translateLabel.textContent = translating ? "Translating…" : "Translate";
+  count.textContent = `${Array.from(source.value).length} characters`;
   count.dataset.over = String(overLimit);
   feedback.textContent = overLimit
-    ? "原文太长，请分段翻译。"
+    ? "The text is too long. Split it into shorter sections."
     : translationMessage || connectionError;
   feedback.dataset.error = String(overLimit || translationFailed || (!translationMessage && Boolean(connectionError)));
 }
@@ -55,7 +62,7 @@ async function request(path, options) {
   const response = await fetch(path, options);
   const data = await response.json();
   if (!response.ok) {
-    throw new Error(data.error || "请求失败，请重试。");
+    throw new Error(data.error || "The request failed. Try again.");
   }
   return data;
 }
@@ -63,33 +70,39 @@ async function request(path, options) {
 async function checkConnection() {
   if (checking) return;
   checking = true;
-  connection.disabled = true;
+  retryConnection.hidden = true;
   connection.dataset.state = "checking";
-  connectionText.textContent = "正在检查 Ollama";
+  connectionText.textContent = "Checking Ollama";
   try {
     const data = await request("/api/status");
     maxBytes = data.maxTextBytes;
     connectionError = data.error || "";
     connection.dataset.state = data.ready ? "ready" : "unavailable";
-    connectionText.textContent = data.ready ? "Ollama 已连接" : "重试连接";
-    connection.title = data.ready ? "检查 Ollama 连接" : "重试 Ollama 连接";
+    connectionText.textContent = data.ready ? "Ollama online" : "Ollama unavailable";
   } catch {
-    connectionError = "本地网页服务未响应。请确认终端里的服务正在运行。";
+    connectionError = "The local server did not respond. Check the terminal.";
     connection.dataset.state = "unavailable";
-    connectionText.textContent = "重试连接";
+    connectionText.textContent = "Server unavailable";
   } finally {
     checking = false;
-    connection.disabled = false;
+    retryConnection.hidden = connection.dataset.state === "ready";
     render();
   }
 }
 
 function resetResult() {
+  resultPane.classList.remove("is-receiving");
   result.value = "";
   copyStatus.textContent = "";
   translationMessage = "";
   translationFailed = false;
   render();
+}
+
+function replayAnimation(element, className) {
+  element.classList.remove(className);
+  void element.offsetWidth;
+  element.classList.add(className);
 }
 
 source.addEventListener("input", resetResult);
@@ -104,20 +117,21 @@ swapButton.addEventListener("click", () => {
   if (result.value) source.value = result.value;
   resetResult();
   source.focus();
+  replayAnimation(editors, "is-swapping");
 });
 
 copyButton.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(result.value);
-    copyStatus.textContent = "已复制";
+    copyStatus.textContent = "Copied";
   } catch {
     result.focus();
     result.select();
-    copyStatus.textContent = "按 ⌘C 复制";
+    copyStatus.textContent = "Text selected. Use your copy shortcut.";
   }
 });
 
-connection.addEventListener("click", () => {
+retryConnection.addEventListener("click", () => {
   if (translationFailed) {
     translationMessage = "";
     translationFailed = false;
@@ -130,7 +144,8 @@ form.addEventListener("submit", async (event) => {
   if (translateButton.disabled) return;
   translating = true;
   resetResult();
-  translationMessage = "正在翻译。首次运行时需要加载模型。";
+  replayAnimation(form, "is-firing");
+  translationMessage = "Translating…";
   render();
   try {
     const data = await request("/api/translate", {
@@ -139,12 +154,13 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify({ text: source.value, source: sourceLanguage, target: targetLanguage }),
     });
     result.value = data.translation;
-    translationMessage = "翻译完成";
+    resultPane.classList.add("is-receiving");
+    translationMessage = "Translation complete";
     if (connection.dataset.state !== "ready") checkConnection();
   } catch (error) {
     translationFailed = true;
     translationMessage = error instanceof TypeError
-      ? "本地网页服务未响应。请确认终端里的服务正在运行。"
+      ? "The local server did not respond. Check the terminal."
       : error.message;
     checkConnection();
   } finally {
@@ -154,6 +170,7 @@ form.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (document.querySelector("#gn-drive-panel").hidden) return;
   if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key === "Enter") {
     event.preventDefault();
     if (!translateButton.disabled) form.requestSubmit();

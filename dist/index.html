@@ -1,76 +1,150 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="用本机 Ollama 翻译中文和英语。">
-  <title>trans-am-system</title>
+  <meta name="description" content="Local Chinese–English translation with Ollama.">
+  <title>Trans-Am System</title>
+  <link rel="icon" href="/mark.png" type="image/png">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
+  <script src="/veda.js" defer></script>
+  <script src="/orbit.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
+  <div class="orbit-stage" aria-hidden="true">
+    <video id="orbit-video" muted playsinline loop preload="none" poster="/orbit.webp" src="/orbit.mp4"></video>
+    <audio id="orbit-audio" loop preload="none" src="/orbit.m4a"></audio>
+  </div>
+  <main class="cockpit">
+    <header class="topbar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">文<span>A</span></span>
-        <span>trans-am-system</span>
+        <img class="brand-mark" src="/mark.png" width="192" height="192" alt="" draggable="false">
+        <h1>
+          <img class="wordmark" src="/wordmark.png" width="868" height="108" alt="Trans-Am" draggable="false">
+          <span>System</span>
+        </h1>
       </div>
-      <button id="connection" class="connection" type="button" data-state="checking">
-        <span class="connection-dot" aria-hidden="true"></span>
-        <span id="connection-text" role="status">正在检查 Ollama</span>
-      </button>
-    </div>
-  </header>
+      <div class="header-controls">
+        <div id="connection" class="connection" data-state="checking">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-text" role="status">Checking Ollama</span>
+          <button id="retry-connection" class="retry-connection" type="button" hidden>Retry</button>
+        </div>
+      </div>
+    </header>
 
-  <main>
-    <div class="heading">
-      <h1>中英互译</h1>
-      <p>用这台 Mac 翻译单词、句子和短段落。</p>
-    </div>
+    <nav class="stations" aria-label="Workstations">
+      <button id="gn-drive-link" class="station-switch" type="button" aria-controls="gn-drive-panel" aria-pressed="true">GN-Drive <span>Translation</span></button>
+      <button id="veda-link" class="station-switch" type="button" aria-controls="veda-panel" aria-pressed="false">Veda <span>Transcription</span></button>
+      <div class="scene-controls" role="group" aria-label="Orbital background">
+        <button id="orbit-toggle" class="quiet-button scene-control" type="button" aria-label="Pause background" title="Pause background">
+          <span class="playback-icon" aria-hidden="true"></span>
+        </button>
+        <button id="ambience-toggle" class="quiet-button scene-control" type="button" aria-label="Play ambience" title="Play ambience">
+          <span class="ambience-icon" aria-hidden="true">♪</span>
+        </button>
+      </div>
+    </nav>
 
+    <section id="gn-drive-panel" aria-labelledby="gn-drive-link">
     <form id="translator" class="translator">
       <div class="editors">
         <section class="pane pane-source" aria-labelledby="source-language">
           <div class="pane-heading">
-            <label id="source-language" for="source">简体中文</label>
-            <span class="pane-kind">原文</span>
+            <span class="pane-kind">Source</span>
+            <label id="source-language" for="source">Simplified Chinese</label>
           </div>
-          <textarea id="source" placeholder="输入或粘贴中文…" lang="zh-Hans"
+          <textarea id="source" placeholder="Enter or paste text…" lang="zh-Hans"
             spellcheck="false" autocomplete="off"></textarea>
           <div class="pane-footer">
-            <button id="clear" class="quiet-button" type="button" disabled>清空</button>
-            <span id="count" class="count">0 字符</span>
+            <button id="clear" class="quiet-button" type="button" disabled>Clear</button>
+            <span id="count" class="count">0 characters</span>
           </div>
         </section>
 
-        <button id="swap" class="swap-button" type="button" aria-label="交换翻译方向">交换</button>
+        <button id="swap" class="swap-button" type="button" aria-label="Swap languages" title="Swap languages">
+          <span class="route-icon" aria-hidden="true"><i></i><i></i></span>
+        </button>
 
         <section class="pane pane-result" aria-labelledby="target-language">
           <div class="pane-heading">
-            <label id="target-language" for="result">英语</label>
-            <span class="pane-kind">译文</span>
+            <span class="pane-kind">Translation</span>
+            <label id="target-language" for="result">English</label>
           </div>
-          <textarea id="result" placeholder="译文会显示在这里" lang="en" readonly></textarea>
+          <textarea id="result" placeholder="Translation will appear here" lang="en" readonly></textarea>
           <div class="pane-footer result-footer">
             <span id="copy-status" class="copy-status" role="status"></span>
-            <button id="copy" class="quiet-button copy-button" type="button" disabled>
+            <button id="copy" class="quiet-button copy-button" aria-label="Copy translation" type="button" disabled>
               <span class="copy-icon" aria-hidden="true"></span>
-              <span>复制译文</span>
+              <span>Copy</span>
             </button>
           </div>
         </section>
       </div>
 
       <div class="action-bar">
-        <div class="model"><span class="model-label">模型</span> TranslateGemma 4B</div>
+        <div class="model"><span>Model</span> TranslateGemma 4B</div>
         <button id="translate" class="primary-button" type="submit" disabled>
-          <span id="translate-label">翻译</span>
+          <span id="translate-label">Translate</span>
           <kbd aria-hidden="true">⌘ ↵</kbd>
         </button>
       </div>
     </form>
 
     <p id="feedback" class="feedback" role="status"></p>
+    </section>
+
+    <section id="veda-panel" aria-labelledby="veda-link" hidden>
+      <div class="translator voice-console">
+        <div class="voice-controls">
+          <div class="pane-heading">
+            <span class="pane-kind">Microphone</span>
+            <span id="voice-state" class="voice-state">Checking Veda</span>
+          </div>
+          <div class="voice-instrument">
+            <p class="voice-timer" aria-label="Recording time"><span id="voice-timer">00:00</span><span id="voice-fraction">.0</span></p>
+            <div class="signal-scope">
+              <span class="scope-label">Input signal</span>
+              <canvas id="voice-scope" width="520" height="144" aria-hidden="true"></canvas>
+              <meter class="sr-only" id="voice-level" min="0" max="1" value="0" aria-label="Microphone input level"></meter>
+            </div>
+            <button id="voice-record" class="primary-button record-button" type="button" disabled>
+              <span class="record-icon" aria-hidden="true"></span>
+              <span id="voice-record-label">Record</span>
+            </button>
+            <button id="voice-retry" class="quiet-button" type="button" hidden>Retry transcription</button>
+          </div>
+        </div>
+        <div class="pane pane-result voice-output">
+          <div class="pane-heading">
+            <div class="draft-switch" role="group" aria-label="Veda output">
+              <button id="show-prompt" type="button" aria-pressed="true" aria-controls="voice-prompt">Prompt</button>
+              <button id="show-transcript" type="button" aria-pressed="false" aria-controls="voice-transcript">Raw transcript</button>
+            </div>
+          </div>
+          <textarea id="voice-prompt" aria-label="Prompt" placeholder="Your refined prompt will appear here" spellcheck="false" autocomplete="off"></textarea>
+          <textarea id="voice-transcript" aria-label="Raw transcript" placeholder="Your transcript will appear here" spellcheck="false" autocomplete="off" hidden></textarea>
+          <div class="pane-footer result-footer">
+            <span id="voice-copy-status" class="copy-status" role="status"></span>
+            <div class="draft-actions">
+              <button id="voice-refine" class="quiet-button" type="button" disabled>Refine again</button>
+              <button id="voice-copy" class="quiet-button copy-button" aria-label="Copy prompt" type="button" disabled>
+                <span class="copy-icon" aria-hidden="true"></span><span>Copy</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="action-bar voice-model">
+          <div class="voice-models">
+            <div class="model"><span>Transcription</span> Qwen3-ASR 1.7B</div>
+            <div class="model"><span>Refinement</span> Qwen3 8B</div>
+          </div>
+          <div id="voice-timings" class="voice-timings"></div>
+        </div>
+      </div>
+      <p id="voice-feedback" class="feedback" role="status"></p>
+    </section>
   </main>
 </body>
 </html>
