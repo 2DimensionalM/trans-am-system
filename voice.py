@@ -20,6 +20,8 @@ MODEL = RUNTIME / "models" / "Qwen3-ASR-1.7B-8bit"
 PYTHON = RUNTIME / "venv" / "bin" / "python"
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 MAX_AUDIO_SECONDS = 300
+MODEL_IDLE_SECONDS = 75
+RECORDING_HOLD_SECONDS = MAX_AUDIO_SECONDS + 15
 SAMPLE_RATE = 16000
 INPUT_FORMATS = {"audio/webm": "matroska", "audio/mp4": "mov", "audio/ogg": "ogg", "audio/wav": "wav"}
 EDITOR_MODEL = "qwen3:8b"
@@ -109,7 +111,8 @@ def stream_refinement(payload):
 
 class VoiceEngine:
     def __init__(self):
-        self.lock = Lock()
+        self.transcription_lock = Lock()
+        self.worker_lock = Lock()
         self.process = None
         self.responses = None
 
@@ -130,8 +133,14 @@ class VoiceEngine:
         self.process = None
         self.responses = None
 
-    def transcribe(self, audio, mime_type):
-        if not self.lock.acquire(blocking=False):
+    def prepare(self, recording_id):
+        if error := voice_status():
+            raise VoiceError(503, error)
+        with self.worker_lock:
+            self.request_model({"recordingId": recording_id})
+
+    def transcribe(self, audio, mime_type, recording_id=None):
+        if not self.transcription_lock.acquire(blocking=False):
             raise VoiceError(409, "Veda is still transcribing another recording. Try again when it finishes.")
         try:
             if error := voice_status():
@@ -139,13 +148,16 @@ class VoiceEngine:
             with tempfile.TemporaryDirectory(prefix="veda-") as directory:
                 wav = Path(directory) / "recording.wav"
                 duration = normalize_audio(audio, mime_type, wav)
-                response = self.run_model(wav)
+                with self.worker_lock:
+                    response = self.request_model({"wav": str(wav), "recordingId": recording_id})
+                if not response["text"].strip():
+                    raise VoiceError(422, "No speech was recognized.")
                 response["duration"] = duration
                 return response
         finally:
-            self.lock.release()
+            self.transcription_lock.release()
 
-    def run_model(self, wav):
+    def request_model(self, command):
         if self.process is None or self.process.poll() is not None:
             self.close()
             env = dict(
@@ -164,21 +176,19 @@ class VoiceEngine:
             Thread(target=read_responses, args=(self.process.stdout, self.responses), daemon=True).start()
 
         try:
-            self.process.stdin.write(json.dumps(str(wav)) + "\n")
+            self.process.stdin.write(json.dumps(command) + "\n")
             self.process.stdin.flush()
             reply = self.responses.get(timeout=180)
         except Empty as error:
             self.close()
-            raise VoiceError(504, "Transcription timed out. Retry or use a shorter recording.") from error
+            raise VoiceError(504, "The local speech engine timed out. Try again.") from error
         except OSError as error:
             self.close()
             raise VoiceError(503, "The local speech engine stopped. Retry transcription.") from error
 
         if reply is None or reply.get("error"):
             self.close()
-            raise VoiceError(503, "The local speech engine could not transcribe this recording. Try again.")
-        if not reply["text"].strip():
-            raise VoiceError(422, "No speech was recognized.")
+            raise VoiceError(503, "The local speech engine could not complete its request. Try again.")
         return reply
 
 
@@ -230,23 +240,40 @@ def worker():
         from mlx_audio.stt import load
 
         model = None
-        while select.select([sys.stdin], [], [], 75)[0]:
+        recordings = {}
+        while True:
+            now = time.monotonic()
+            recordings = {key: expiry for key, expiry in recordings.items() if expiry > now}
+            # Keep ASR loaded even when a recording tab has been backgrounded.
+            timeout = max(now + MODEL_IDLE_SECONDS, max(recordings.values(), default=now)) - now
+            if not select.select([sys.stdin], [], [], timeout)[0]:
+                return
             line = sys.stdin.readline()
             if not line:
                 return
             try:
-                started = time.monotonic()
+                command = json.loads(line)
+                recording_id = command["recordingId"]
+                wav = command.get("wav")
+                load_seconds = 0.0
                 if model is None:
+                    started = time.monotonic()
                     model = load(str(MODEL))
+                    load_seconds = time.monotonic() - started
+                if wav is None:
+                    recordings[recording_id] = time.monotonic() + RECORDING_HOLD_SECONDS
+                    print(json.dumps({"ready": True}), file=output, flush=True)
+                    continue
+                recordings.pop(recording_id, None)
                 loaded = time.monotonic()
                 result = model.generate(
-                    json.loads(line), language="Chinese", chunk_duration=30.0, max_tokens=1024,
+                    wav, language="Chinese", chunk_duration=30.0, max_tokens=1024,
                     system_prompt="请逐字转写音频，保留原本说出的中文和英文。保留人名、代码和英文术语。",
                     hotwords=["Veda", "GN-Drive", "Qwen3-ASR", "FFmpeg", "Ollama", "MediaRecorder", "WebM", "Opus"],
                 )
                 reply = {
                     "text": result.text.strip(),
-                    "loadSeconds": round(loaded - started, 2),
+                    "loadSeconds": round(load_seconds, 2),
                     "inferenceSeconds": round(time.monotonic() - loaded, 2),
                 }
             except Exception:

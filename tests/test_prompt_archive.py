@@ -42,6 +42,19 @@ class PromptArchiveTest(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as db:
             return db.execute("SELECT id, raw_transcript, body, duration_seconds, refined_at FROM prompts").fetchall()
 
+    def test_prepare_validates_the_recording_id_without_archiving(self):
+        server = self.start_server()
+        key = str(uuid.uuid4())
+        with patch.object(server.voice, "prepare") as prepare:
+            path = "/api/voice/prepare"
+            self.assertEqual(self.post(path, b"", "application/octet-stream")[0], 400)
+            self.assertEqual(self.post(path, b"", "application/octet-stream", **{"X-Recording-ID": "invalid"})[0], 400)
+            status, body = self.post(path, b"", "application/octet-stream", **{"X-Recording-ID": key})
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(body)["ready"])
+            prepare.assert_called_once_with(key)
+        self.assertFalse(self.database.exists())
+
     def test_recording_is_saved_before_refinement_and_retries_reuse_it(self):
         server = self.start_server()
         key = str(uuid.uuid4())
@@ -54,7 +67,7 @@ class PromptArchiveTest(unittest.TestCase):
             self.assertEqual(json.loads(result)["recordingId"], key)
             self.assertEqual(self.row(), [(key, "原稿 FFmpeg", "原稿 FFmpeg", 2.5, None)])
             self.assertEqual(transcribe()[0], 200)
-            asr.assert_called_once()
+            asr.assert_called_once_with(b"audio", "audio/webm", key)
 
         payload = json.dumps({"text": "原稿 FFmpeg", "recordingId": key})
         with patch("server.refinement_payload", return_value={}), patch(
