@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="用本机 Ollama 翻译中文和英语。">
+  <title>trans-am-system</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">文<span>A</span></span>
+        <span>trans-am-system</span>
+      </div>
+      <button id="connection" class="connection" type="button" data-state="checking">
+        <span class="connection-dot" aria-hidden="true"></span>
+        <span id="connection-text" role="status">正在检查 Ollama</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="heading">
+      <h1>中英互译</h1>
+      <p>用这台 Mac 翻译单词、句子和短段落。</p>
+    </div>
+
+    <form id="translator" class="translator">
+      <div class="editors">
+        <section class="pane pane-source" aria-labelledby="source-language">
+          <div class="pane-heading">
+            <label id="source-language" for="source">简体中文</label>
+            <span class="pane-kind">原文</span>
+          </div>
+          <textarea id="source" placeholder="输入或粘贴中文…" lang="zh-Hans"
+            spellcheck="false" autocomplete="off"></textarea>
+          <div class="pane-footer">
+            <button id="clear" class="quiet-button" type="button" disabled>清空</button>
+            <span id="count" class="count">0 字符</span>
+          </div>
+        </section>
+
+        <button id="swap" class="swap-button" type="button" aria-label="交换翻译方向">交换</button>
+
+        <section class="pane pane-result" aria-labelledby="target-language">
+          <div class="pane-heading">
+            <label id="target-language" for="result">英语</label>
+            <span class="pane-kind">译文</span>
+          </div>
+          <textarea id="result" placeholder="译文会显示在这里" lang="en" readonly></textarea>
+          <div class="pane-footer result-footer">
+            <span id="copy-status" class="copy-status" role="status"></span>
+            <button id="copy" class="quiet-button copy-button" type="button" disabled>
+              <span class="copy-icon" aria-hidden="true"></span>
+              <span>复制译文</span>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <div class="action-bar">
+        <div class="model"><span class="model-label">模型</span> TranslateGemma 4B</div>
+        <button id="translate" class="primary-button" type="submit" disabled>
+          <span id="translate-label">翻译</span>
+          <kbd aria-hidden="true">⌘ ↵</kbd>
+        </button>
+      </div>
+    </form>
+
+    <p id="feedback" class="feedback" role="status"></p>
+  </main>
+</body>
+</html>
