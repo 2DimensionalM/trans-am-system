@@ -10,6 +10,7 @@
   const scope = document.querySelector("#voice-scope");
   const scopeContext = scope.getContext("2d");
   const record = document.querySelector("#voice-record");
+  const monitor = document.querySelector("#voice-monitor");
   const recordLabel = document.querySelector("#voice-record-label");
   const retry = document.querySelector("#voice-retry");
   const transcript = document.querySelector("#voice-transcript");
@@ -18,6 +19,7 @@
   const rawTab = document.querySelector("#show-transcript");
   const refine = document.querySelector("#voice-refine");
   const timings = document.querySelector("#voice-timings");
+  const stages = panel.querySelectorAll(".voice-stages li");
   const copy = document.querySelector("#voice-copy");
   const copyStatus = document.querySelector("#voice-copy-status");
   const message = document.querySelector("#voice-feedback");
@@ -29,6 +31,10 @@
   let audioContext;
   let animationFrame;
   let stopTimer;
+  let recordingStarted;
+  let monitoring = false;
+  let monitorRequest;
+  let pageActive = true;
   let pendingAudio;
   let pendingRecordingId;
   let recordingId;
@@ -63,12 +69,20 @@
   function setState(next, label, detail = "", error = false) {
     state = next;
     panel.dataset.state = next;
+    const activeStage = next === "stopping" ? "transcribing"
+      : next === "ready" && panel.dataset.complete === "true" && !error ? "complete"
+      : next;
+    for (const stage of stages) {
+      if (stage.dataset.stage === activeStage) stage.setAttribute("aria-current", "step");
+      else stage.removeAttribute("aria-current");
+    }
     document.dispatchEvent(new Event("veda-state"));
     stateLabel.textContent = label;
     message.textContent = detail;
     message.dataset.error = String(error);
-    record.disabled = !["ready", "recording"].includes(next);
-    recordLabel.textContent = next === "recording" ? "Stop recording" : "Record";
+    updateCaptureControls();
+    const processing = ["stopping", "transcribing", "refining"].includes(next);
+    recordLabel.textContent = next === "recording" ? "Stop recording" : processing ? "Processing…" : "Record";
     vedaLink.dataset.recording = String(next === "recording");
     retry.hidden = !(next === "ready" && pendingAudio);
     transcript.readOnly = next === "transcribing" || next === "refining";
@@ -87,6 +101,64 @@
     active.setAttribute("aria-pressed", "true");
     inactive.setAttribute("aria-pressed", "false");
     if (showVoice && state === "checking") checkVoice();
+    if (!showVoice) stopMonitoring();
+  }
+
+  function updateCaptureControls() {
+    monitor.disabled = state !== "ready" || Boolean(monitorRequest);
+    record.disabled = !["ready", "recording"].includes(state) || Boolean(monitorRequest);
+  }
+
+  function setMonitoring(active) {
+    if (monitoring === active) return;
+    monitoring = active;
+    monitor.setAttribute("aria-pressed", String(active));
+    panel.dataset.monitoring = String(active);
+    document.dispatchEvent(new Event("veda-state"));
+  }
+
+  function stopMonitoring() {
+    monitorRequest = undefined;
+    if (monitoring && recorder?.state !== "recording") releaseMicrophone();
+    setMonitoring(false);
+    updateCaptureControls();
+  }
+
+  async function toggleMonitor() {
+    if (monitoring) {
+      stopMonitoring();
+      return;
+    }
+
+    const request = navigator.mediaDevices.getUserMedia({ audio: true });
+    monitorRequest = request;
+    updateCaptureControls();
+    try {
+      const capture = await request;
+      if (monitorRequest !== request) {
+        capture.getTracks().forEach(track => track.stop());
+        return;
+      }
+      stream = capture;
+      for (const track of capture.getAudioTracks()) {
+        track.addEventListener("ended", () => {
+          if (stream === capture && !capture.active) stopMonitoring();
+        });
+      }
+      if (!monitorMicrophone()) throw new Error("Audio preview unavailable");
+      setMonitoring(true);
+    } catch (error) {
+      if (monitorRequest !== request) return;
+      releaseMicrophone();
+      setState("ready", "Ready", error.name === "NotAllowedError"
+        ? "Microphone access was denied. Allow it in your browser and try again."
+        : "Could not preview microphone input.", true);
+    } finally {
+      if (monitorRequest === request) {
+        monitorRequest = undefined;
+        updateCaptureControls();
+      }
+    }
   }
 
   async function checkVoice() {
@@ -110,7 +182,7 @@
 
   function releaseMicrophone() {
     if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
-    clearTimeout(stopTimer);
+    animationFrame = undefined;
     stream?.getTracks().forEach(track => track.stop());
     stream = undefined;
     if (audioContext) audioContext.close().catch(() => {});
@@ -129,6 +201,7 @@
   }
 
   function monitorMicrophone() {
+    if (animationFrame !== undefined) return true;
     let analyser;
     let samples;
     let frequency;
@@ -138,19 +211,21 @@
       analyser.fftSize = 512;
       samples = new Float32Array(analyser.fftSize);
       frequency = new Uint8Array(analyser.frequencyBinCount);
-      audioContext.createMediaStreamSource(stream).connect(analyser);
+      const mutedOutput = audioContext.createGain();
+      mutedOutput.gain.value = 0;
+      audioContext.createMediaStreamSource(stream).connect(analyser).connect(mutedOutput).connect(audioContext.destination);
       audioContext.resume().catch(() => {});
     } catch {
+      analyser = undefined;
       // Recording works without a level meter.
     }
-    const started = performance.now();
-    let lastFrame = started;
+    let lastFrame = performance.now();
     let level = 0;
     function updateFrame(now) {
-      if (state !== "recording") return;
-      const seconds = Math.max(0, now - started) / 1000;
-      updateTimer(Math.min(seconds, maxSeconds));
-      if (analyser && samples) {
+      if (recordingStarted !== undefined) {
+        updateTimer(Math.min(maxSeconds, Math.max(0, now - recordingStarted) / 1000));
+      }
+      if (!panel.hidden && analyser && samples) {
         analyser.getFloatTimeDomainData(samples);
         const meanSquare = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
         const decibels = 10 * Math.log10(Math.max(meanSquare, 1e-10));
@@ -158,18 +233,14 @@
         const responseTime = target > level ? 24 : 155;
         level += (target - level) * (1 - Math.exp(-Math.max(0, now - lastFrame) / responseTime));
         meter.value = level;
-        if (!panel.hidden) {
-          analyser.getByteFrequencyData(frequency);
-          drawScope(samples, frequency);
-        }
+        analyser.getByteFrequencyData(frequency);
+        drawScope(samples, frequency);
       }
       lastFrame = now;
       animationFrame = requestAnimationFrame(updateFrame);
     }
     animationFrame = requestAnimationFrame(updateFrame);
-    stopTimer = setTimeout(() => {
-      if (recorder?.state === "recording") stopRecording();
-    }, (maxSeconds - 0.5) * 1000);
+    return Boolean(analyser && samples);
   }
 
   function drawScope(samples, bins) {
@@ -222,14 +293,27 @@
 
   function stopRecording() {
     recorder.stop();
-    releaseMicrophone();
+    finishRecording();
     setState("stopping", "Finishing recording");
+  }
+
+  function finishRecording() {
+    clearTimeout(stopTimer);
+    recordingStarted = undefined;
+    if (!monitoring && stream) releaseMicrophone();
   }
 
   async function startRecording() {
     setState("permission", "Waiting for microphone");
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!stream?.active) {
+        const capture = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!pageActive) {
+          capture.getTracks().forEach(track => track.stop());
+          return;
+        }
+        stream = capture;
+      }
       const recordingTypes = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
       const mimeType = recordingTypes.find(type => MediaRecorder.isTypeSupported(type));
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -242,13 +326,13 @@
       });
       recorder.addEventListener("error", () => {
         failed = true;
-        releaseMicrophone();
+        finishRecording();
         setState("ready", "Ready", "Recording stopped unexpectedly. Check the microphone and try again.", true);
       }, { once: true });
       recorder.addEventListener("stop", () => {
         if (recorder !== activeRecorder) return;
-        releaseMicrophone();
-        if (failed) return;
+        finishRecording();
+        if (failed || !pageActive) return;
         const type = activeRecorder.mimeType || chunks[0]?.type || mimeType;
         const audio = new Blob(chunks, { type });
         if (!audio.size) {
@@ -260,6 +344,7 @@
         transcribe();
       }, { once: true });
       recorder.start();
+      delete panel.dataset.complete;
       fetch("/api/voice/prepare", {
         method: "POST",
         headers: { "X-Recording-ID": activeRecordingId },
@@ -268,10 +353,14 @@
       });
       pendingAudio = undefined;
       updateTimer(0);
+      recordingStarted = performance.now();
       setState("recording", "Recording");
       monitorMicrophone();
+      stopTimer = setTimeout(() => {
+        if (recorder?.state === "recording") stopRecording();
+      }, (maxSeconds - 0.5) * 1000);
     } catch (error) {
-      releaseMicrophone();
+      finishRecording();
       const denied = error.name === "NotAllowedError";
       setState("ready", "Ready", denied
         ? "Microphone access was denied. Allow it in your browser and try again."
@@ -280,6 +369,7 @@
   }
 
   async function transcribe() {
+    delete panel.dataset.complete;
     setState("transcribing", "Transcribing", "Transcribing on this device…");
     const started = performance.now();
     try {
@@ -326,6 +416,7 @@
       await readRefinement(response);
       elapsedRefinement = (performance.now() - started) / 1000;
       updateTimings();
+      panel.dataset.complete = "true";
       setState("ready", "Ready", "Prompt ready.");
     } catch (error) {
       prompt.value = previous;
@@ -371,6 +462,7 @@
     if (state === "recording") stopRecording();
     else if (state === "ready") startRecording();
   });
+  monitor.addEventListener("click", toggleMonitor);
   retry.addEventListener("click", transcribe);
   refine.addEventListener("click", () => {
     selectDraft(prompt);
@@ -397,6 +489,15 @@
   driveLink.addEventListener("click", () => { location.hash = "gn-drive"; });
   vedaLink.addEventListener("click", () => { location.hash = "veda"; });
   addEventListener("hashchange", selectWorkstation);
-  addEventListener("pagehide", releaseMicrophone);
+  addEventListener("pagehide", () => {
+    pageActive = false;
+    recorder = undefined;
+    stopMonitoring();
+    finishRecording();
+  });
+  addEventListener("pageshow", () => {
+    pageActive = true;
+    if (["permission", "recording", "stopping"].includes(state) && !stream) setState("ready", "Ready");
+  });
   selectWorkstation();
 }

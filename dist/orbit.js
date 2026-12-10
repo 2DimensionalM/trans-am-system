@@ -27,11 +27,11 @@
   }
 
   function updateAudio() {
-    const state = document.querySelector("#veda-panel").dataset.state;
+    const { state, monitoring } = document.querySelector("#veda-panel").dataset;
     ambience.dataset.playing = String(listening);
     ambience.title = listening ? "Mute ambience" : "Play ambience";
     ambience.setAttribute("aria-label", ambience.title);
-    if (!listening || document.hidden || state === "recording" || state === "permission") {
+    if (!listening || document.hidden || monitoring === "true" || state === "recording" || state === "permission") {
       audio.pause();
     } else {
       audio.play().catch(error => {
