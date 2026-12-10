@@ -7,8 +7,9 @@ import re
 import socket
 from prompt_library import LibraryError, get_recording, recording_id, save_refinement, save_transcript
 from translator import MAX_TEXT_BYTES, MODEL, TranslationError, check_model, translate
+from voice import MODEL as ASR_MODEL_PATH
 from voice import (
-    INPUT_FORMATS, MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, VoiceEngine, VoiceError,
+    EDITOR_MODEL, INPUT_FORMATS, MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, VoiceEngine, VoiceError,
     refine_prompt, refinement_payload, stream_refinement, voice_status,
 )
 
@@ -253,7 +254,9 @@ def main():
 
     with server:
         print(f"trans-am-system · http://{HOST}:{server.server_port}", flush=True)
-        print(f"Model: {MODEL}  |  Press Ctrl+C to stop", flush=True)
+        print(f"GN-Drive translation: {MODEL}", flush=True)
+        print(f"Veda transcription: {ASR_MODEL_PATH.name}  |  prompt refinement: {EDITOR_MODEL}", flush=True)
+        print("Models load on demand. Press Ctrl+C to stop.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
