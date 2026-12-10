@@ -47,16 +47,19 @@ For prompt cleanup, start Ollama and check for `qwen3:8b` with `ollama list`.
 If needed, install it once with `ollama pull qwen3:8b`.
 
 In the running app, select **Veda**, click **Record**, and grant browser
-microphone access. Click **Stop recording** to transcribe. Qwen3 then refines
+microphone access. Veda loads the speech model while you record and keeps it
+ready for **Stop recording**. Qwen3 then refines
 the draft automatically and displays it as it generates. **Raw transcript**
 remains available while the editor is working or if it fails. Edit either view
 and click **Copy** to copy that view.
 Use **Refine again** after correcting a term in the raw text.
 
 Each recording can be up to five minutes. Veda reports the time for each
-stage, including model loading. It releases the speech model after 75 seconds
-of inactivity and keeps the editor loaded for up to two minutes between
-requests. The play/pause icon controls the orbital scene. The music icon
+stage, including any model loading after you stop. The speech model normally
+unloads after 75 seconds of inactivity once transcription finishes. An abandoned
+recording's warm-up expires after the recording limit plus a short upload
+grace period. The editor stays loaded for up to two minutes between requests.
+The play/pause icon controls the orbital scene. The music icon
 toggles ambient audio, which is off by default and pauses during recording.
 
 ## Local prompt archive

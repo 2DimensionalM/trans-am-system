@@ -234,6 +234,7 @@
       const mimeType = recordingTypes.find(type => MediaRecorder.isTypeSupported(type));
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const activeRecorder = recorder;
+      const activeRecordingId = crypto.randomUUID();
       const chunks = [];
       let failed = false;
       recorder.addEventListener("dataavailable", event => {
@@ -255,10 +256,16 @@
           return;
         }
         pendingAudio = audio;
-        pendingRecordingId = crypto.randomUUID();
+        pendingRecordingId = activeRecordingId;
         transcribe();
       }, { once: true });
       recorder.start();
+      fetch("/api/voice/prepare", {
+        method: "POST",
+        headers: { "X-Recording-ID": activeRecordingId },
+      }).catch(() => {
+        // Transcription will load ASR on demand if preparation fails.
+      });
       pendingAudio = undefined;
       updateTimer(0);
       setState("recording", "Recording");

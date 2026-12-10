@@ -130,6 +130,18 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.authority or self.headers.get("Origin") != f"http://{self.authority}":
             self.reply_json(403, {"error": "Submit requests from the local app."})
             return
+        if self.path == "/api/voice/prepare":
+            raw_id = self.headers.get("X-Recording-ID")
+            if not raw_id or self.headers.get("Content-Length", "0") != "0":
+                self.reply_json(400, {"error": "Invalid recording preparation request."})
+                return
+            try:
+                self.server.voice.prepare(recording_id(raw_id))
+            except (VoiceError, LibraryError) as error:
+                self.reply_json(error.status, {"error": str(error)})
+            else:
+                self.reply_json(200, {"ready": True})
+            return
         if self.path == "/api/voice/transcribe":
             self.transcribe_audio()
             return
@@ -225,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise VoiceError(400, "The audio upload was incomplete. Retry transcription.")
             response = get_recording(record_id)
             if response is None:
-                response = self.server.voice.transcribe(audio, mime_type)
+                response = self.server.voice.transcribe(audio, mime_type, record_id)
                 save_transcript(record_id, response["text"], response["duration"])
                 response["recordingId"] = record_id
         except (VoiceError, LibraryError) as error:
