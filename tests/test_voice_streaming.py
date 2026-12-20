@@ -1,0 +1,347 @@
+import array
+import base64
+import hashlib
+import http.client
+import json
+import math
+from pathlib import Path
+from queue import Queue
+import socket
+import sqlite3
+import struct
+import tempfile
+from threading import Event, Thread
+import unittest
+from contextlib import closing
+from unittest.mock import patch
+import uuid
+
+import prompt_library
+from server import Handler, LocalServer
+import translator
+import voice
+from websocket import OPCODE_BINARY, OPCODE_TEXT, WEBSOCKET_GUID
+
+
+def make_sine_pcm16(seconds, amplitude=0.25, freq=440.0, sample_rate=16000):
+    n = int(seconds * sample_rate)
+    samples = array.array(
+        "h",
+        (int(max(-1.0, min(1.0, amplitude * math.sin(2.0 * math.pi * freq * i / sample_rate))) * 32767) for i in range(n)),
+    )
+    return samples.tobytes()
+
+
+def make_silence_pcm16(seconds, sample_rate=16000):
+    return b"\x00\x00" * int(seconds * sample_rate)
+
+
+def build_masked_ws_frame(opcode, payload):
+    mask = b"\x12\x34\x56\x78"
+    length = len(payload)
+    header = bytearray([0x80 | opcode])
+    if length < 126:
+        header.append(0x80 | length)
+    elif length < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", length))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", length))
+    masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+    return bytes(header) + mask + masked
+
+
+def read_server_ws_frame(sock, pending=None):
+    if pending is None:
+        pending = bytearray()
+
+    def recv_exact(n):
+        while len(pending) < n:
+            chunk = sock.recv(max(4096, n - len(pending)))
+            if not chunk:
+                raise EOFError("closed")
+            pending.extend(chunk)
+        out = bytes(pending[:n])
+        del pending[:n]
+        return out
+
+    hdr = recv_exact(2)
+    opcode = hdr[0] & 0x0F
+    length = hdr[1] & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", recv_exact(2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", recv_exact(8))[0]
+    payload = recv_exact(length)
+    return opcode, payload
+
+
+class FakeStreamSession:
+    def __init__(self, recording_id):
+        self.recording_id = recording_id
+        self.events = Queue()
+        self.received_bytes = 0
+        self.finished = False
+        self.cancelled = False
+        self.closed = False
+        self.closed_event = Event()
+        self.events.put({"type": "ready", "loadSeconds": 0.0})
+
+    def push_pcm(self, pcm_bytes):
+        self.received_bytes += len(pcm_bytes)
+        if self.received_bytes >= 6400:
+            self.events.put({
+                "type": "partial",
+                "committed": "",
+                "partial": "请把端口改成 8101",
+                "text": "请把端口改成 8101",
+            })
+
+    def finish(self):
+        self.finished = True
+        self.events.put({
+            "type": "final",
+            "text": "请把端口改成 8101。Keep the API timeout unchanged.",
+            "duration": round(self.received_bytes / (16000 * 2), 2),
+            "inferenceSeconds": 0.35,
+            "loadSeconds": 0.0,
+        })
+
+    def cancel(self):
+        self.cancelled = True
+        self.events.put({"type": "cancelled"})
+
+    def close(self):
+        self.closed = True
+        self.closed_event.set()
+
+
+class StreamingSegmentationTest(unittest.TestCase):
+    def test_bilingual_segment_joining_and_overlap_dedup(self):
+        self.assertEqual(
+            voice.join_transcript_segments("请把端口改成 8101。", "不要改数据库。"),
+            "请把端口改成 8101。不要改数据库。",
+        )
+        self.assertEqual(
+            voice.join_transcript_segments("Replace MediaRecorder", "with AudioWorklet."),
+            "Replace MediaRecorder with AudioWorklet.",
+        )
+        self.assertEqual(
+            voice.join_transcript_segments("Keep timeout unchanged.", "Do not touch DB."),
+            "Keep timeout unchanged. Do not touch DB.",
+        )
+        self.assertEqual(
+            voice.join_transcript_segments("把采集到的 16kHz 单声道 PCM。", "CM数据流式送入", check_overlap=True),
+            "把采集到的 16kHz 单声道 PCM数据流式送入",
+        )
+        self.assertEqual(
+            voice.join_transcript_segments("优化语音输入延迟。", "延迟，避免重载", check_overlap=True),
+            "优化语音输入延迟，避免重载",
+        )
+
+    def test_find_silence_cut_detects_interior_pause_and_ignores_quiet_speech(self):
+        # 2.4s speech + 0.4s silence + 1.0s speech -> should cut inside the interior pause!
+        pcm = (
+            make_sine_pcm16(2.4, amplitude=0.25)
+            + make_silence_pcm16(0.4)
+            + make_sine_pcm16(1.0, amplitude=0.25)
+        )
+        samples = voice._pcm16_to_float(pcm)
+        cut = voice.find_silence_cut(samples, min_seg_sec=2.0, min_pause_sec=0.32)
+        self.assertIsNotNone(cut)
+        self.assertGreaterEqual(cut, int(2.48 * 16000))
+        self.assertLessEqual(cut, int(2.82 * 16000))
+
+        # Quiet speech (RMS ~ 0.015) between louder speech must NOT be misclassified as silence.
+        continuous = (
+            make_sine_pcm16(2.4, amplitude=0.25)
+            + make_sine_pcm16(0.5, amplitude=0.022)
+            + make_sine_pcm16(1.0, amplitude=0.25)
+        )
+        quiet_samples = voice._pcm16_to_float(continuous)
+        self.assertIsNone(voice.find_silence_cut(quiet_samples, min_seg_sec=2.0, min_pause_sec=0.32))
+
+    def test_streaming_transcriber_commits_on_pause_and_reuses_ready_partial_on_stop(self):
+        st = voice.StreamingTranscriber()
+        calls = []
+
+        def fake_transcribe(clip, cancel_check):
+            calls.append((round(len(clip) / 16000, 2), cancel_check is not None))
+            if cancel_check is not None:
+                return "Keep the API timeout"
+            if len(calls) == 1:
+                return "请把端口改成 8101。"
+            return "Keep the API timeout unchanged."
+
+        # Push 2.4s speech + 0.4s pause -> triggers pause commit
+        st.append_pcm(make_sine_pcm16(2.4) + make_silence_pcm16(0.4))
+        ev = st.step(fake_transcribe, cancel_check=lambda: False)
+        self.assertEqual(ev["type"], "committed")
+        self.assertEqual(ev["committed"], "请把端口改成 8101。")
+
+        # Push 1.4s speech -> triggers partial
+        st.append_pcm(make_sine_pcm16(1.4))
+        ev2 = st.step(fake_transcribe, cancel_check=lambda: False)
+        self.assertEqual(ev2["type"], "partial")
+        self.assertEqual(ev2["text"], "请把端口改成 8101。Keep the API timeout")
+
+        # Push 0.1s silence and finish -> reuses ready partial with zero extra inference!
+        call_count_before_finish = len(calls)
+        st.append_pcm(make_silence_pcm16(0.1))
+        final = st.finish(fake_transcribe)
+        self.assertEqual(final["type"], "final")
+        self.assertEqual(final["text"], "请把端口改成 8101。Keep the API timeout")
+        self.assertEqual(len(calls), call_count_before_finish)
+
+
+class OllamaContextAndCacheTest(unittest.TestCase):
+    def setUp(self):
+        translator.clear_model_cache()
+
+    def tearDown(self):
+        translator.clear_model_cache()
+
+    def test_refinement_payload_aligns_num_ctx_to_4096_and_escalates_only_for_large_input(self):
+        with patch("voice.check_model") as mock_check:
+            short_payload = voice.refinement_payload("请把端口改成 8101。", stream=True)
+            self.assertEqual(short_payload["options"]["num_ctx"], 4096)
+            self.assertEqual(short_payload["options"]["num_predict"], 2048)
+            self.assertEqual(short_payload["keep_alive"], "10m")
+            self.assertFalse(short_payload["think"])
+
+            long_text = "这是一段很长的口述内容。" * 200  # 2400 chars > 1300 threshold
+            long_payload = voice.refinement_payload(long_text, stream=True)
+            self.assertEqual(long_payload["options"]["num_ctx"], 8192)
+            self.assertEqual(long_payload["options"]["num_predict"], 3000)
+            self.assertEqual(mock_check.call_count, 2)
+
+    def test_check_model_caches_tags_until_forced_or_cleared(self):
+        tags = {"models": [{"name": "qwen3:8b"}]}
+        with patch("translator.ollama_request", return_value=tags) as req:
+            translator.check_model("qwen3:8b")
+            translator.check_model("qwen3:8b")
+            self.assertEqual(req.call_count, 1)
+
+            translator.check_model("qwen3:8b", force=True)
+            self.assertEqual(req.call_count, 2)
+
+            translator.clear_model_cache("qwen3:8b")
+            translator.check_model("qwen3:8b")
+            self.assertEqual(req.call_count, 3)
+
+
+class StreamingServerIntegrationTest(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.database = Path(directory) / ".data" / "prompts.sqlite3"
+        self.enterContext(patch.object(prompt_library, "DATABASE", self.database))
+
+        self.server = LocalServer(("127.0.0.1", 0), Handler)
+        self.worker = Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02})
+        self.worker.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.worker.join)
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_port
+
+    def test_static_worklet_csp_and_warmup_endpoint(self):
+        with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)) as conn:
+            conn.request("GET", "/voice-worklet.js")
+            resp = conn.getresponse()
+            body = resp.read()
+            self.assertEqual(resp.status, 200)
+            self.assertIn("veda-pcm-processor", body.decode("utf-8"))
+            csp = resp.getheader("Content-Security-Policy", "")
+            self.assertIn(f"ws://127.0.0.1:{self.port}", csp)
+
+            with patch.object(self.server.voice, "warmup_async", return_value=True) as warmup:
+                conn.request("POST", "/api/voice/warmup", b"", {"Origin": f"http://127.0.0.1:{self.port}"})
+                resp2 = conn.getresponse()
+                data = json.loads(resp2.read())
+                self.assertEqual(resp2.status, 202)
+                self.assertTrue(data["warming"])
+                warmup.assert_called_once()
+
+    def test_websocket_stream_end_to_end_and_archive(self):
+        key = str(uuid.uuid4())
+        fake_session = FakeStreamSession(key)
+
+        with patch.object(self.server.voice, "open_stream", return_value=fake_session) as open_stream:
+            ws_key = base64.b64encode(b"0123456789abcdef").decode("ascii")
+            expected_accept = base64.b64encode(
+                hashlib.sha1((ws_key + WEBSOCKET_GUID).encode("ascii")).digest()
+            ).decode("ascii")
+
+            with closing(socket.create_connection(("127.0.0.1", self.port), timeout=4)) as sock:
+                req = (
+                    f"GET /api/voice/stream?recordingId={key} HTTP/1.1\r\n"
+                    f"Host: 127.0.0.1:{self.port}\r\n"
+                    f"Origin: http://127.0.0.1:{self.port}\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Key: {ws_key}\r\n"
+                    "Sec-WebSocket-Version: 13\r\n\r\n"
+                ).encode("ascii")
+                sock.sendall(req)
+
+                header_buf = b""
+                while b"\r\n\r\n" not in header_buf:
+                    header_buf += sock.recv(1024)
+                raw_header, leftover = header_buf.split(b"\r\n\r\n", 1)
+                header_text = raw_header.decode("ascii")
+                self.assertIn("101 Switching Protocols", header_text)
+                self.assertIn(f"Sec-WebSocket-Accept: {expected_accept}", header_text)
+
+                # Send binary PCM chunk + stop control message
+                pcm = make_sine_pcm16(0.25)
+                sock.sendall(build_masked_ws_frame(OPCODE_BINARY, pcm))
+                sock.sendall(build_masked_ws_frame(OPCODE_TEXT, json.dumps({"type": "stop"}).encode("utf-8")))
+
+                pending = bytearray(leftover)
+                events = []
+                while True:
+                    opcode, payload = read_server_ws_frame(sock, pending)
+                    if opcode == OPCODE_TEXT:
+                        msg = json.loads(payload.decode("utf-8"))
+                        events.append(msg)
+                        if msg.get("type") == "final":
+                            break
+
+            open_stream.assert_called_once_with(key)
+            self.assertTrue(fake_session.finished)
+            self.assertTrue(fake_session.closed_event.wait(timeout=2))
+            self.assertTrue(fake_session.closed)
+            types = [e["type"] for e in events]
+            self.assertIn("partial", types)
+            self.assertEqual(events[-1]["type"], "final")
+            self.assertEqual(events[-1]["recordingId"], key)
+            self.assertEqual(events[-1]["text"], "请把端口改成 8101。Keep the API timeout unchanged.")
+
+        with closing(sqlite3.connect(self.database)) as db:
+            rows = db.execute("SELECT id, raw_transcript, body, refined_at FROM prompts").fetchall()
+        self.assertEqual(
+            rows,
+            [(key, "请把端口改成 8101。Keep the API timeout unchanged.", "请把端口改成 8101。Keep the API timeout unchanged.", None)],
+        )
+
+    def test_websocket_rejects_bad_origin(self):
+        key = str(uuid.uuid4())
+        with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)) as conn:
+            conn.request(
+                "GET",
+                f"/api/voice/stream?recordingId={key}",
+                headers={
+                    "Origin": "http://evil.example",
+                    "Upgrade": "websocket",
+                    "Connection": "Upgrade",
+                    "Sec-WebSocket-Key": base64.b64encode(b"0123456789abcdef").decode("ascii"),
+                    "Sec-WebSocket-Version": "13",
+                },
+            )
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

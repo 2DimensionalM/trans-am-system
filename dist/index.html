@@ -137,8 +137,8 @@
         <div class="pane pane-result voice-output">
           <div class="pane-heading">
             <div class="draft-switch" role="group" aria-label="Veda output">
-              <button id="show-prompt" type="button" aria-pressed="true" aria-controls="voice-prompt">Prompt</button>
-              <button id="show-transcript" type="button" aria-pressed="false" aria-controls="voice-transcript">Raw transcript</button>
+              <button id="show-prompt" type="button" aria-pressed="true" aria-controls="voice-prompt">Prompt <span id="prompt-badge" class="draft-badge" hidden></span></button>
+              <button id="show-transcript" type="button" aria-pressed="false" aria-controls="voice-transcript">Raw transcript <span id="transcript-badge" class="draft-badge" hidden></span></button>
             </div>
           </div>
           <textarea id="voice-prompt" aria-label="Prompt" placeholder="Your refined prompt will appear here" spellcheck="false" autocomplete="off"></textarea>
@@ -146,6 +146,7 @@
           <div class="pane-footer result-footer">
             <span id="voice-copy-status" class="copy-status" role="status"></span>
             <div class="draft-actions">
+              <button id="voice-use-prompt" class="quiet-button use-prompt-button" type="button" hidden>View prompt</button>
               <button id="voice-refine" class="quiet-button" type="button" disabled>Refine again</button>
               <button id="voice-copy" class="quiet-button copy-button" aria-label="Copy prompt" type="button" disabled>
                 <span class="copy-icon" aria-hidden="true"></span><span>Copy</span>
