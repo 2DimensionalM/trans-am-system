@@ -6,7 +6,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
-BACKEND_FILES = (ROOT / "server.py", ROOT / "translator.py", ROOT / "voice.py", ROOT / "prompt_library.py")
+BACKEND_FILES = (
+    ROOT / "server.py",
+    ROOT / "translator.py",
+    ROOT / "voice.py",
+    ROOT / "prompt_library.py",
+    ROOT / "websocket.py",
+)
 
 
 def read_backend():

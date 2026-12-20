@@ -3,15 +3,19 @@ import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+from queue import Empty
 import re
 import socket
+from threading import Event, Lock, Thread
+from urllib.parse import parse_qs, urlsplit
 from prompt_library import LibraryError, get_recording, recording_id, save_refinement, save_transcript
 from translator import MAX_TEXT_BYTES, MODEL, TranslationError, check_model, translate
 from voice import MODEL as ASR_MODEL_PATH
 from voice import (
-    EDITOR_MODEL, INPUT_FORMATS, MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, VoiceEngine, VoiceError,
-    refine_prompt, refinement_payload, stream_refinement, voice_status,
+    EDITOR_MODEL, INPUT_FORMATS, MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, MAX_PCM_BYTES,
+    VoiceEngine, VoiceError, refine_prompt, refinement_payload, stream_refinement, voice_status,
 )
+from websocket import OPCODE_BINARY, OPCODE_TEXT, WebSocketError, accept_websocket
 
 
 HOST = "127.0.0.1"
@@ -23,6 +27,7 @@ STATIC_FILES = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/veda.js": ("veda.js", "text/javascript; charset=utf-8"),
+    "/voice-worklet.js": ("voice-worklet.js", "text/javascript; charset=utf-8"),
     "/orbit.js": ("orbit.js", "text/javascript; charset=utf-8"),
     "/mark.png": ("mark.png", "image/png"),
     "/wordmark.png": ("wordmark.png", "image/png"),
@@ -69,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(name, value)
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+                f"default-src 'self'; connect-src 'self' ws://{self.authority}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
             )
             self.end_headers()
             self.wfile.write(body)
@@ -83,20 +88,31 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.authority:
             self.reply_json(403, {"error": "Open the local address shown in the terminal."})
             return
-        if self.path == "/api/status":
+        parsed = urlsplit(self.path)
+        route = parsed.path
+        if route == "/api/voice/stream":
+            self.stream_audio(parsed.query)
+            return
+        if route == "/api/status":
             status = {"model": MODEL, "maxTextBytes": MAX_TEXT_BYTES, "ready": True}
             try:
-                check_model()
+                check_model(force=True)
             except TranslationError as error:
                 status.update(ready=False, error=str(error))
             self.reply_json(200, status)
             return
-        if self.path == "/api/voice/status":
-            error = voice_status()
-            self.reply_json(200, {"ready": error is None, "error": error, "maxSeconds": MAX_AUDIO_SECONDS})
+        if route == "/api/voice/status":
+            error = voice_status(require_ffmpeg=False)
+            self.reply_json(200, {
+                "ready": error is None,
+                "error": error,
+                "maxSeconds": MAX_AUDIO_SECONDS,
+                "streaming": True,
+                "warm": self.server.voice.is_warm(),
+            })
             return
-        if self.path in STATIC_FILES:
-            filename, content_type = STATIC_FILES[self.path]
+        if route in STATIC_FILES:
+            filename, content_type = STATIC_FILES[route]
             try:
                 body = (DIST / filename).read_bytes()
             except OSError:
@@ -129,6 +145,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Host") != self.authority or self.headers.get("Origin") != f"http://{self.authority}":
             self.reply_json(403, {"error": "Submit requests from the local app."})
+            return
+        if self.path == "/api/voice/warmup":
+            if self.headers.get("Content-Length", "0") != "0":
+                self.reply_json(400, {"error": "Invalid warmup request."})
+                return
+            ready = self.server.voice.is_warm()
+            warming = self.server.voice.warmup_async()
+            self.reply_json(202, {"ready": ready, "warming": warming})
             return
         if self.path == "/api/voice/prepare":
             raw_id = self.headers.get("X-Recording-ID")
@@ -248,6 +272,168 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(408, {"error": "The audio upload timed out. Retry transcription."})
         else:
             self.reply_json(200, response)
+
+    def stream_audio(self, query):
+        if self.headers.get("Origin") != f"http://{self.authority}":
+            self.reply_json(403, {"error": "Submit requests from the local app."})
+            return
+        params = parse_qs(query, keep_blank_values=False)
+        raw_id = (params.get("recordingId") or [None])[0]
+        try:
+            record_id = recording_id(raw_id)
+        except LibraryError as error:
+            self.reply_json(error.status, {"error": str(error)})
+            return
+
+        ws = accept_websocket(self)
+        if ws is None:
+            self.reply_json(400, {"error": "Expected a WebSocket upgrade request."})
+            return
+
+        def send_json(payload):
+            ws.send_text(json.dumps(payload, ensure_ascii=False))
+
+        # Allow long-lived recording sessions (up to MAX_AUDIO_SECONDS + finalization headroom).
+        self.request.settimeout(60)
+        send_json({"type": "status", "status": "connecting", "recordingId": record_id})
+
+        session_holder = {"session": None, "error": None}
+        session_ready = Event()
+        state_lock = Lock()
+        buffered_pcm = []
+        total_pcm_bytes = 0
+        stop_requested = False
+        forward_done = Event()
+
+        def forward_events(session):
+            try:
+                while True:
+                    try:
+                        event = session.events.get(timeout=0.5)
+                    except Empty:
+                        if ws.closed:
+                            return
+                        continue
+                    etype = event.get("type")
+                    if etype == "ready":
+                        send_json({"type": "status", "status": "ready", "loadSeconds": event.get("loadSeconds", 0.0)})
+                    elif etype in ("partial", "committed"):
+                        send_json({
+                            "type": etype,
+                            "committed": event.get("committed", ""),
+                            "partial": event.get("partial", ""),
+                            "text": event.get("text", ""),
+                        })
+                    elif etype == "final":
+                        text = (event.get("text") or "").strip()
+                        duration = event.get("duration", 0.0)
+                        if not text:
+                            send_json({"type": "error", "error": "No speech was recognized."})
+                        else:
+                            try:
+                                save_transcript(record_id, text, duration)
+                            except LibraryError as error:
+                                send_json({"type": "error", "error": str(error)})
+                            else:
+                                send_json({
+                                    "type": "final",
+                                    "recordingId": record_id,
+                                    "text": text,
+                                    "duration": duration,
+                                    "inferenceSeconds": event.get("inferenceSeconds", 0.0),
+                                    "loadSeconds": event.get("loadSeconds", 0.0),
+                                })
+                        return
+                    elif etype == "cancelled":
+                        return
+                    elif etype == "error" or event.get("error"):
+                        msg = event.get("error")
+                        if not isinstance(msg, str) or not msg:
+                            msg = "The local speech engine could not complete its request. Try again."
+                        send_json({"type": "error", "error": msg})
+                        return
+            finally:
+                forward_done.set()
+
+        def open_worker_session():
+            try:
+                session = self.server.voice.open_stream(record_id)
+            except VoiceError as error:
+                with state_lock:
+                    session_holder["error"] = str(error)
+                send_json({"type": "error", "error": str(error)})
+                forward_done.set()
+                session_ready.set()
+                return
+            with state_lock:
+                session_holder["session"] = session
+                pending = list(buffered_pcm)
+                buffered_pcm.clear()
+                already_closed = ws.closed
+            if already_closed:
+                session.cancel()
+                forward_done.set()
+                session_ready.set()
+                return
+            for chunk in pending:
+                session.push_pcm(chunk)
+            Thread(target=forward_events, args=(session,), daemon=True).start()
+            session_ready.set()
+
+        Thread(target=open_worker_session, daemon=True).start()
+
+        try:
+            while True:
+                if session_ready.is_set() and session_holder["error"]:
+                    break
+
+                opcode, payload = ws.read_message()
+                if opcode is None:
+                    break
+
+                if opcode == OPCODE_BINARY:
+                    if stop_requested:
+                        continue
+                    total_pcm_bytes += len(payload)
+                    if total_pcm_bytes > MAX_PCM_BYTES:
+                        send_json({"type": "error", "error": "Recordings are limited to five minutes."})
+                        break
+                    with state_lock:
+                        session = session_holder["session"]
+                        if session is None and session_holder["error"] is None:
+                            buffered_pcm.append(payload)
+                    if session is not None:
+                        session.push_pcm(payload)
+                elif opcode == OPCODE_TEXT:
+                    try:
+                        control = json.loads(payload.decode("utf-8"))
+                    except (ValueError, UnicodeError):
+                        continue
+                    action = control.get("type") if isinstance(control, dict) else None
+                    if action == "stop":
+                        stop_requested = True
+                        if not session_ready.wait(timeout=120):
+                            send_json({"type": "error", "error": "The local speech engine timed out. Try again."})
+                            break
+                        session = session_holder["session"]
+                        if session is not None:
+                            session.finish()
+                            forward_done.wait(timeout=180)
+                        break
+                    if action == "cancel":
+                        if session_ready.is_set() and session_holder["session"] is not None:
+                            session_holder["session"].cancel()
+                        break
+        except (EOFError, OSError, socket.timeout, WebSocketError):
+            pass
+        finally:
+            ws.close()
+            if session_ready.wait(timeout=10):
+                session = session_holder["session"]
+                if session is not None:
+                    if not stop_requested and not forward_done.is_set():
+                        session.cancel()
+                    session.close()
 
 
 def main():

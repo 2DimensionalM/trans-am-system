@@ -536,7 +536,7 @@ kbd {
   border-color: var(--signal-light);
   box-shadow: 0 0 .65rem #f961ae8c;
 }
-#veda-panel:is([data-state="transcribing"], [data-state="refining"]) .voice-output .pane-heading::after {
+#veda-panel:is([data-state="transcribing"], [data-refining="true"]) .voice-output .pane-heading::after {
   opacity: 1;
   animation: receive-track 1.65s ease-in-out infinite;
 }
@@ -547,6 +547,9 @@ kbd {
 .voice-timings { color: var(--muted); font: .75rem/1.4 var(--mono); white-space: nowrap; }
 .draft-switch { display: flex; align-items: end; gap: .4rem; }
 .draft-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
   border: 0;
   border-bottom: 2px solid transparent;
   padding: .5rem .55rem;
@@ -557,6 +560,29 @@ kbd {
 }
 .draft-switch button:hover { color: var(--text); }
 .draft-switch button[aria-pressed="true"] { color: var(--text); border-color: var(--signal); }
+.draft-badge {
+  padding: .08rem .35rem;
+  border: 1px solid #7f4c6c;
+  border-radius: .2rem;
+  background: #331c2f;
+  color: var(--signal-light);
+  font: 600 .64rem/1.25 var(--mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.draft-badge[data-live="true"] {
+  border-color: var(--signal);
+  background: #4d1f3c;
+  color: #ffd7ea;
+}
+.use-prompt-button {
+  border-color: #8f4e74;
+  color: var(--signal-light);
+}
+.use-prompt-button:hover:not(:disabled) {
+  border-color: var(--signal-light);
+  color: var(--text);
+}
 .is-swapping .route-icon i { animation: route-right 230ms var(--enter); }
 .is-swapping .route-icon i + i { animation-name: route-left; }
 .is-swapping .pane-source label { animation: label-from-right 215ms var(--enter); }
@@ -640,7 +666,7 @@ kbd {
   .is-swapping .route-icon i, .is-swapping .pane-heading label, .is-firing .primary-button,
   .translator[data-translating="true"] .pane-result .pane-heading::after,
   .is-receiving textarea, .is-swapping .drive-ring,
-  #veda-panel:is([data-state="transcribing"], [data-state="refining"]) .voice-output .pane-heading::after {
+  #veda-panel:is([data-state="transcribing"], [data-refining="true"]) .voice-output .pane-heading::after {
     animation: none;
   }
 }
