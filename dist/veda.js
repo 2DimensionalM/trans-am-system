@@ -60,13 +60,46 @@
   let elapsedRefinement;
 
   function canStreamCapture() {
-    return Boolean(
-      serverSupportsStreaming
-      && window.WebSocket
-      && window.AudioContext
-      && window.AudioWorkletNode
-      && AudioContext.prototype.audioWorklet
-    );
+    try {
+      const AudioCtx = window.AudioContext;
+      return Boolean(
+        serverSupportsStreaming
+        && window.WebSocket
+        && AudioCtx
+        && window.AudioWorkletNode
+        && AudioCtx.prototype
+        && "audioWorklet" in AudioCtx.prototype
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function captureUnavailableMessage() {
+    if (window.isSecureContext === false) {
+      return "Microphone recording requires a secure context (http://127.0.0.1 or localhost). Open the local URL directly.";
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return "This browser does not expose microphone capture (mediaDevices.getUserMedia). Open the local app in Chrome or Safari.";
+    }
+    return "This browser lacks AudioWorklet and MediaRecorder support. Open the local app in Chrome or Safari.";
+  }
+
+  function microphoneErrorMessage(error, fallback) {
+    const name = error?.name || "";
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+      return "Microphone access was denied. Allow it in your browser (and in macOS Privacy & Security → Microphone if using Orca), or open this page in Chrome or Safari.";
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      return "No microphone was found. Connect or enable an input device and try again.";
+    }
+    if (name === "NotReadableError" || name === "TrackStartError") {
+      return "Could not access the microphone. Check that another app or system setting is not blocking it.";
+    }
+    if (name === "SecurityError" || name === "AbortError") {
+      return "Microphone access was interrupted or blocked by browser security settings. Try again or open this page in Chrome or Safari.";
+    }
+    return fallback;
   }
 
   function updateBadges() {
@@ -163,7 +196,7 @@
     const inactive = showVoice ? driveLink : vedaLink;
     active.setAttribute("aria-pressed", "true");
     inactive.setAttribute("aria-pressed", "false");
-    if (showVoice && state === "checking") checkVoice();
+    if (showVoice && (state === "checking" || state === "unavailable")) checkVoice();
     else if (showVoice && state === "ready") warmupVoice();
     if (!showVoice) stopMonitoring();
   }
@@ -196,7 +229,7 @@
 
     const request = navigator.mediaDevices.getUserMedia({ audio: true });
     monitorRequest = request;
-    updateCaptureControls();
+    setState("ready", "Waiting for microphone", "Approve the microphone permission prompt in your browser to preview input.");
     try {
       const capture = await request;
       if (monitorRequest !== request) {
@@ -211,12 +244,11 @@
       }
       if (!monitorMicrophone()) throw new Error("Audio preview unavailable");
       setMonitoring(true);
+      if (state === "ready") setState("ready", "Ready");
     } catch (error) {
       if (monitorRequest !== request) return;
       releaseMicrophone();
-      setState("ready", "Ready", error.name === "NotAllowedError"
-        ? "Microphone access was denied. Allow it in your browser and try again."
-        : "Could not preview microphone input.", true);
+      setState("ready", "Ready", microphoneErrorMessage(error, "Could not preview microphone input."), true);
     } finally {
       if (monitorRequest === request) {
         monitorRequest = undefined;
@@ -233,25 +265,27 @@
 
   async function checkVoice() {
     setState("initializing", "Checking Veda");
+    let info;
     try {
       const response = await fetch("/api/voice/status");
       if (!response.ok) throw new Error();
-      const info = await response.json();
-      maxSeconds = info.maxSeconds;
-      serverSupportsStreaming = info.streaming !== false;
-      const hasCapture = Boolean(
-        navigator.mediaDevices?.getUserMedia && (canStreamCapture() || window.MediaRecorder)
-      );
-      if (!info.ready) {
-        setState("unavailable", "Veda unavailable", info.error, true);
-      } else if (!hasCapture) {
-        setState("unavailable", "Recording unavailable", "Open the local app in a browser with microphone recording support.", true);
-      } else {
-        setState("ready", "Ready");
-        warmupVoice();
-      }
+      info = await response.json();
     } catch {
       setState("unavailable", "Veda unavailable", "Check that the local app is running and refresh the page.", true);
+      return;
+    }
+    maxSeconds = info.maxSeconds;
+    serverSupportsStreaming = info.streaming !== false;
+    const hasCapture = Boolean(
+      navigator.mediaDevices?.getUserMedia && (canStreamCapture() || window.MediaRecorder)
+    );
+    if (!info.ready) {
+      setState("unavailable", "Veda unavailable", info.error, true);
+    } else if (!hasCapture) {
+      setState("unavailable", "Recording unavailable", captureUnavailableMessage(), true);
+    } else {
+      setState("ready", "Ready");
+      warmupVoice();
     }
   }
 
@@ -722,7 +756,11 @@
 
   async function startRecording() {
     abortRefinement();
-    setState("permission", "Waiting for microphone");
+    setState(
+      "permission",
+      "Waiting for microphone",
+      "Approve the microphone permission prompt in your browser (or macOS Privacy & Security) to start recording.",
+    );
     try {
       if (!stream?.active) {
         const capture = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -747,10 +785,12 @@
       startFallbackRecorder(activeRecordingId);
     } catch (error) {
       finishRecording();
-      const denied = error.name === "NotAllowedError";
-      setState("ready", "Ready", denied
-        ? "Microphone access was denied. Allow it in your browser and try again."
-        : "Could not start recording. Check that a microphone is available.", true);
+      setState(
+        "ready",
+        "Ready",
+        microphoneErrorMessage(error, "Could not start recording. Check that a microphone is available."),
+        true,
+      );
     }
   }
 
