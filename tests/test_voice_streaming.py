@@ -6,9 +6,11 @@ import json
 import math
 from pathlib import Path
 from queue import Queue
+import shutil
 import socket
 import sqlite3
 import struct
+import subprocess
 import tempfile
 from threading import Event, Thread
 import unittest
@@ -341,6 +343,203 @@ class StreamingServerIntegrationTest(unittest.TestCase):
             )
             resp = conn.getresponse()
             self.assertEqual(resp.status, 403)
+
+
+class VedaFrontendRegressionTest(unittest.TestCase):
+    VEDA_JS = Path(__file__).resolve().parent.parent / "dist" / "veda.js"
+
+    def test_no_direct_audiocontext_prototype_getter_invocation(self):
+        source = self.VEDA_JS.read_text(encoding="utf-8")
+        self.assertNotIn("AudioContext.prototype.audioWorklet", source)
+
+    def _run_veda_harness(self, scenario):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is required to execute dist/veda.js harness")
+        harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+const scenario = JSON.parse(process.argv[1]);
+const vedaSource = fs.readFileSync(process.argv[2], "utf8");
+
+function makeElement(id) {
+  const listeners = new Map();
+  const attrs = new Map();
+  const el = {
+    id,
+    hidden: false,
+    disabled: false,
+    readOnly: false,
+    value: "",
+    textContent: "",
+    dataset: {},
+    clientWidth: 0,
+    clientHeight: 0,
+    width: 0,
+    height: 0,
+    scrollHeight: 0,
+    scrollTop: 0,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    removeAttribute(k) { attrs.delete(k); },
+    getAttribute(k) { return attrs.get(k) ?? null; },
+    focus() {},
+    select() {},
+    click() {
+      if (this.disabled) return;
+      for (const fn of listeners.get("click") || []) fn({ target: this });
+    },
+    querySelectorAll() { return []; },
+    getContext() { return null; },
+  };
+  return el;
+}
+
+const elements = new Map();
+const getEl = (sel) => {
+  const id = sel.startsWith("#") ? sel.slice(1) : sel;
+  if (!elements.has(id)) elements.set(id, makeElement(id));
+  return elements.get(id);
+};
+
+class BaseAudioContext {}
+Object.defineProperty(BaseAudioContext.prototype, "audioWorklet", {
+  configurable: true,
+  enumerable: true,
+  get() {
+    if (!(this instanceof BaseAudioContext)) {
+      throw new TypeError("Illegal invocation");
+    }
+    return { addModule: async () => {} };
+  },
+});
+class AudioContext extends BaseAudioContext {}
+
+const fetchCalls = [];
+const sandbox = {
+  console,
+  setTimeout,
+  clearTimeout,
+  Event: class Event { constructor(type) { this.type = type; } },
+  DOMException: class DOMException extends Error {
+    constructor(msg, name) { super(msg); this.name = name; }
+  },
+  ResizeObserver: class ResizeObserver { observe() {} },
+  WebSocket: class WebSocket {},
+  AudioContext,
+  BaseAudioContext,
+  AudioWorkletNode: class AudioWorkletNode {},
+  MediaRecorder: scenario.hasMediaRecorder === false ? undefined : class MediaRecorder {},
+  isSecureContext: scenario.isSecureContext !== false,
+  location: { hash: "#veda", protocol: "http:", host: "127.0.0.1:18741" },
+  navigator: {
+    mediaDevices: scenario.hasMediaDevices === false ? undefined : {
+      getUserMedia: async () => {
+        if (scenario.gumError) {
+          const e = new Error(scenario.gumError);
+          e.name = scenario.gumError;
+          throw e;
+        }
+        throw new Error("unexpected getUserMedia");
+      },
+    },
+    clipboard: { writeText: async () => {} },
+  },
+  document: {
+    querySelector: (sel) => getEl(sel),
+    dispatchEvent() {},
+  },
+  addEventListener() {},
+  fetch: async (url, opts) => {
+    fetchCalls.push({ url, method: opts?.method || "GET" });
+    if (url === "/api/voice/status") {
+      return {
+        ok: true,
+        json: async () => ({
+          ready: true,
+          error: null,
+          maxSeconds: 300,
+          streaming: true,
+          warm: false,
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({}) };
+  },
+  devicePixelRatio: 1,
+  performance: { now: () => 0 },
+  crypto: { randomUUID: () => "11111111-1111-4111-8111-111111111111" },
+};
+sandbox.window = sandbox;
+
+vm.runInNewContext(vedaSource, sandbox, { filename: "veda.js" });
+
+(async () => {
+  await new Promise(r => setTimeout(r, 30));
+  const initial = {
+    state: getEl("#veda-panel").dataset.state,
+    stateText: getEl("#voice-state").textContent,
+    message: getEl("#voice-feedback").textContent,
+    messageError: getEl("#voice-feedback").dataset.error,
+    recordDisabled: getEl("#voice-record").disabled,
+    monitorDisabled: getEl("#voice-monitor").disabled,
+    fetchCalls: [...fetchCalls],
+  };
+
+  let afterClick = null;
+  if (scenario.clickRecord) {
+    getEl("#voice-record").click();
+    await new Promise(r => setTimeout(r, 30));
+    afterClick = {
+      state: getEl("#veda-panel").dataset.state,
+      stateText: getEl("#voice-state").textContent,
+      message: getEl("#voice-feedback").textContent,
+      messageError: getEl("#voice-feedback").dataset.error,
+      recordDisabled: getEl("#voice-record").disabled,
+      monitorDisabled: getEl("#voice-monitor").disabled,
+    };
+  }
+  process.stdout.write(JSON.stringify({ initial, afterClick }));
+})();
+"""
+        proc = subprocess.run(
+            [node, "-e", harness, json.dumps(scenario), str(self.VEDA_JS)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        return json.loads(proc.stdout)
+
+    def test_veda_initializes_ready_with_strict_webidl_audioworklet_getter(self):
+        result = self._run_veda_harness({"clickRecord": True, "gumError": "NotAllowedError"})
+        initial = result["initial"]
+        self.assertEqual(initial["state"], "ready")
+        self.assertEqual(initial["stateText"], "Ready")
+        self.assertFalse(initial["recordDisabled"])
+        self.assertFalse(initial["monitorDisabled"])
+        self.assertIn("/api/voice/warmup", [call["url"] for call in initial["fetchCalls"]])
+
+        after_click = result["afterClick"]
+        self.assertEqual(after_click["state"], "ready")
+        self.assertFalse(after_click["recordDisabled"])
+        self.assertEqual(after_click["messageError"], "true")
+        self.assertIn("Microphone access was denied", after_click["message"])
+        self.assertIn("Chrome or Safari", after_click["message"])
+
+    def test_veda_reports_specific_capture_unavailable_reasons(self):
+        missing_devices = self._run_veda_harness({"hasMediaDevices": False})["initial"]
+        self.assertEqual(missing_devices["state"], "unavailable")
+        self.assertEqual(missing_devices["stateText"], "Recording unavailable")
+        self.assertIn("mediaDevices.getUserMedia", missing_devices["message"])
+
+        insecure = self._run_veda_harness({"hasMediaDevices": False, "isSecureContext": False})["initial"]
+        self.assertEqual(insecure["state"], "unavailable")
+        self.assertIn("secure context", insecure["message"])
 
 
 if __name__ == "__main__":
