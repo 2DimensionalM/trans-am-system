@@ -10,18 +10,22 @@
   let listening = false;
   audio.volume = 0.6;
 
+  function emitMotionState() {
+    document.dispatchEvent(new CustomEvent("orbit-motion-change", { detail: { moving } }));
+  }
+
   function updateView() {
     toggle.dataset.playing = String(moving);
-    toggle.title = moving ? "Pause background" : "Play background";
+    toggle.title = moving ? "Pause hologram motion" : "Play hologram motion";
     toggle.setAttribute("aria-label", toggle.title);
+    emitMotionState();
+    if (!video) return;
     if (!moving || document.hidden) {
       video.pause();
     } else {
       video.play().catch(error => {
         if (error.name === "AbortError") return;
-        if (document.hidden || !moving) return;
-        moving = false;
-        updateView();
+        // Video backdrop is optional when WebGL GN-0000 hologram is active.
       });
     }
   }

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="cb-pink-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff0f8"/>
+      <stop offset="52%" stop-color="#ff98cc"/>
+      <stop offset="100%" stop-color="#d93c8c"/>
+    </linearGradient>
+    <linearGradient id="cb-ring-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff0f8" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#d93c8c" stop-opacity="0.52"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="61" r="29" fill="none" stroke="url(#cb-ring-grad)" stroke-width="2.4"/>
+  <path d="M37 92 C21 81 17 61 24 43 M83 92 C99 81 103 61 96 43" fill="none" stroke="url(#cb-ring-grad)" stroke-width="1.9" stroke-linecap="round" opacity="0.55"/>
+  <path d="M33 87 L27 82 M28 78 L22 74 M26 68 L20 65 M87 87 L93 82 M92 78 L98 74 M94 68 L100 65" fill="none" stroke="url(#cb-ring-grad)" stroke-width="1.9" stroke-linecap="round" opacity="0.5"/>
+  <ellipse cx="60" cy="24.5" rx="18.5" ry="5.1" fill="none" stroke="url(#cb-pink-grad)" stroke-width="3.3"/>
+  <path d="M56 53 C46 43 32 39 10 28 C16 37 22 43 33 48 L19 45 C25 52 31 55 41 58 L28 57 C34 62 41 64 51 64 C54 64 56 61 56 58 Z"
+    fill="url(#cb-pink-grad)" fill-opacity="0.92"/>
+  <path d="M64 53 C74 43 88 39 110 28 C104 37 98 43 87 48 L101 45 C95 52 89 55 79 58 L92 57 C86 62 79 64 69 64 C66 64 64 61 64 58 Z"
+    fill="url(#cb-pink-grad)" fill-opacity="0.92"/>
+  <path d="M60 7 L64 31 L68 46 L64 58 L66 70 L60 112 L54 70 L56 58 L52 46 L56 31 Z"
+    fill="url(#cb-pink-grad)"/>
+  <polygon points="60,46.5 62.4,53 60,59.5 57.6,53" fill="#fff4fa" opacity="0.95"/>
+</svg>
