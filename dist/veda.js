@@ -909,7 +909,7 @@
       panel.dataset.complete = "true";
       message.dataset.error = "false";
       message.textContent = selected === prompt
-        ? "Prompt ready. Click Copy prompt or switch to Raw transcript."
+        ? ""
         : "Refined prompt ready — click View prompt or switch to the Prompt tab when ready.";
       updateDraftControls();
     } catch (error) {
