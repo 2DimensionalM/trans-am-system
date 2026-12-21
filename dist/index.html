@@ -1,31 +1,112 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-trans-am="standby">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Local Chinese–English translation and voice-to-prompt.">
-  <title>Trans-Am System</title>
+  <meta name="description" content="Local Chinese–English translation and Veda voice-to-prompt terminal.">
+  <title>Trans-Am 00 · Veda Terminal</title>
   <link rel="icon" href="/mark.png" type="image/png">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
   <script src="/veda.js" defer></script>
   <script src="/orbit.js" defer></script>
+  <script src="/holo00.js" defer></script>
 </head>
 <body>
   <div class="orbit-stage" aria-hidden="true">
     <video id="orbit-video" muted playsinline loop preload="none" poster="/orbit.webp" src="/orbit.mp4"></video>
+    <div class="orbital-elevator"></div>
+    <div class="orbital-horizon"></div>
+    <canvas id="holo-canvas" class="holo-canvas"></canvas>
     <audio id="orbit-audio" loop preload="none" src="/orbit.m4a"></audio>
   </div>
+
   <main class="cockpit">
     <header class="topbar">
       <div class="brand">
-        <img class="brand-mark" src="/mark.png" width="192" height="192" alt="" draggable="false">
-        <h1>
-          <img class="wordmark" src="/wordmark.png" width="868" height="108" alt="Trans-Am" draggable="false">
-          <span>System</span>
-        </h1>
+        <!-- Celestial Being Precision Vector Emblem (Angel spire, halo, twin swept wings, orbital globe & laurel arc) -->
+        <svg class="cb-emblem" viewBox="0 0 120 120" width="60" height="60" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="cb-gold-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="var(--emblem-hi)"/>
+              <stop offset="55%" stop-color="var(--emblem-mid)"/>
+              <stop offset="100%" stop-color="var(--emblem-lo)"/>
+            </linearGradient>
+            <linearGradient id="cb-ring-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="var(--accent-light)" stop-opacity="0.9"/>
+              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.32"/>
+            </linearGradient>
+          </defs>
+          <!-- Outer orbital globe rings -->
+          <circle cx="60" cy="61" r="30" fill="none" stroke="url(#cb-ring-grad)" stroke-width="1.35"/>
+          <circle cx="60" cy="61" r="24.5" fill="none" stroke="url(#cb-ring-grad)" stroke-width="0.7" stroke-dasharray="3 2.5" opacity="0.75"/>
+          <!-- Precision laurel wreath arcs -->
+          <path d="M36 93 C20 82 16 61 23 42 M84 93 C100 82 104 61 97 42" fill="none" stroke="url(#cb-ring-grad)" stroke-width="1.2" stroke-linecap="round" opacity="0.62"/>
+          <path d="M32 88 L26 83 M27 79 L21 75 M25 69 L19 66 M25 59 L19 57 M88 88 L94 83 M93 79 L99 75 M95 69 L101 66 M95 59 L101 57" fill="none" stroke="url(#cb-ring-grad)" stroke-width="1.15" stroke-linecap="round" opacity="0.58"/>
+          <!-- Celestial Being Angel Halo -->
+          <ellipse cx="60" cy="24.5" rx="19" ry="5.4" fill="none" stroke="url(#cb-gold-grad)" stroke-width="2.6"/>
+          <!-- Angelic Swept Twin Wings (4-feather silhouette left & right) -->
+          <path d="M56 53 C46 43 32 39 10 28 C16 37 22 43 33 48 L19 45 C25 52 31 55 41 58 L28 57 C34 62 41 64 51 64 C54 64 56 61 56 58 Z"
+            fill="url(#cb-gold-grad)" fill-opacity="0.9" stroke="var(--void)" stroke-width="0.7"/>
+          <path d="M64 53 C74 43 88 39 110 28 C104 37 98 43 87 48 L101 45 C95 52 89 55 79 58 L92 57 C86 62 79 64 69 64 C66 64 64 61 64 58 Z"
+            fill="url(#cb-gold-grad)" fill-opacity="0.9" stroke="var(--void)" stroke-width="0.7"/>
+          <!-- Central Angel Sword Spire piercing halo -->
+          <path d="M60 7 L64.2 31 L67.6 46 L63.2 58 L65.8 70 L60 112 L54.2 70 L56.8 58 L52.4 46 L55.8 31 Z"
+            fill="url(#cb-gold-grad)" stroke="var(--void)" stroke-width="0.8"/>
+          <!-- Inner GN core diamond glint -->
+          <polygon points="60,46 62.6,53 60,60 57.4,53" fill="var(--accent-light)" opacity="0.95"/>
+        </svg>
+
+        <div class="brand-copy">
+          <h1 class="brand-heading">
+            <span class="sr-only">Trans-Am 00 System</span>
+            <!-- Custom Gundam 00 Inspired Slanted Blade Wordmark + Twin 00 Orbital Rings -->
+            <svg class="brand-wordmark" viewBox="0 0 436 58" width="332" height="44" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="g00-word-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="var(--logo-top)"/>
+                  <stop offset="52%" stop-color="var(--logo-mid)"/>
+                  <stop offset="100%" stop-color="var(--logo-bot)"/>
+                </linearGradient>
+                <linearGradient id="g00-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="var(--logo-top)"/>
+                  <stop offset="100%" stop-color="var(--logo-bot)"/>
+                </linearGradient>
+              </defs>
+              <!-- Signature Gundam 00 sharp upper horizontal speed blade extending from left -->
+              <polygon points="2,10 14,5 288,5 283,10" fill="url(#g00-word-grad)" opacity="0.92"/>
+              <!-- Crisp forward-slanted geometric TRANS-AM typography -->
+              <g transform="skewX(-17)">
+                <text x="20" y="42" fill="url(#g00-word-grad)" font-family="system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-weight="800" font-size="33" letter-spacing="2.4">TRANS-AM</text>
+              </g>
+              <!-- Iconic Gundam 00 Twin Slanted Orbital "00" Rings with horizontal SYSTEM cut-bar -->
+              <g transform="translate(278, 0)">
+                <!-- Left 0 ring -->
+                <ellipse cx="36" cy="30" rx="22" ry="25" transform="rotate(20 36 30)" fill="none" stroke="url(#g00-ring-grad)" stroke-width="6.5"/>
+                <!-- Right 0 ring -->
+                <ellipse cx="80" cy="30" rx="22" ry="25" transform="rotate(20 80 30)" fill="none" stroke="url(#g00-ring-grad)" stroke-width="6.5"/>
+                <!-- Horizontal Gundam 00 ribbon cutting cleanly across the Twin 00 rings -->
+                <polygon points="6,25 144,25 154,32 108,32 104,35 2,35" fill="var(--ribbon-bg)" stroke="url(#g00-ring-grad)" stroke-width="0.9"/>
+                <polygon points="107,28 148,28 156,31 105,31" fill="url(#g00-ring-grad)"/>
+                <text x="58" y="32.7" text-anchor="middle" fill="var(--logo-top)" font-family="ui-monospace, 'SFMono-Regular', Consolas, monospace" font-weight="700" font-size="8.6" letter-spacing="3.6">SYSTEM</text>
+              </g>
+              <!-- Fine lower speed underline rule -->
+              <polygon points="14,51 274,51 270,53.5 10,53.5" fill="url(#g00-word-grad)" opacity="0.48"/>
+            </svg>
+            <span class="brand-sub">
+              <span class="brand-code">GN-0000</span>
+              <span class="brand-sep" aria-hidden="true">//</span>
+              <span>CELESTIAL BEING · VEDA TERMINAL</span>
+            </span>
+          </h1>
+        </div>
       </div>
+
       <div class="header-controls">
+        <div class="telemetry-badge" aria-hidden="true">
+          <span class="telemetry-key">DRIVE</span>
+          <span class="telemetry-val" data-mode-standby="TWIN GN · SYNC" data-mode-active="TRANS-AM · 300%"></span>
+        </div>
         <div id="connection" class="connection" data-state="checking">
           <span class="connection-dot" aria-hidden="true"></span>
           <span id="connection-text" role="status">Checking Ollama</span>
@@ -35,10 +116,23 @@
     </header>
 
     <nav class="stations" aria-label="Workstations">
-      <button id="gn-drive-link" class="station-switch" type="button" aria-controls="gn-drive-panel" aria-pressed="true">GN-Drive <span>Translation</span></button>
-      <button id="veda-link" class="station-switch" type="button" aria-controls="veda-panel" aria-pressed="false">Veda <span>Transcription</span></button>
-      <div class="scene-controls" role="group" aria-label="Orbital background">
-        <button id="orbit-toggle" class="quiet-button scene-control" type="button" aria-label="Pause background" title="Pause background">
+      <button id="gn-drive-link" class="station-switch" type="button" aria-controls="gn-drive-panel" aria-pressed="true">
+        <span class="station-code" aria-hidden="true">01</span>
+        <strong>GN-Drive</strong>
+        <span class="station-meta">Translation</span>
+      </button>
+      <button id="veda-link" class="station-switch" type="button" aria-controls="veda-panel" aria-pressed="false">
+        <span class="station-code" aria-hidden="true">02</span>
+        <strong>Veda</strong>
+        <span class="station-meta">Transcription</span>
+      </button>
+      <div class="scene-controls" role="group" aria-label="Hologram and ambience controls">
+        <button id="holo-view-toggle" class="quiet-button scene-control view-control" type="button" aria-pressed="false"
+          aria-label="Switch hologram to full-body orbit" title="Switch hologram to full-body orbit">
+          <span class="view-reticle" aria-hidden="true"></span>
+          <span id="holo-view-label" class="view-label">BUST</span>
+        </button>
+        <button id="orbit-toggle" class="quiet-button scene-control" type="button" aria-label="Pause hologram motion" title="Pause hologram motion">
           <span class="playback-icon" aria-hidden="true"></span>
         </button>
         <button id="ambience-toggle" class="quiet-button scene-control" type="button" aria-label="Play ambience" title="Play ambience">

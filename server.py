@@ -29,6 +29,8 @@ STATIC_FILES = {
     "/veda.js": ("veda.js", "text/javascript; charset=utf-8"),
     "/voice-worklet.js": ("voice-worklet.js", "text/javascript; charset=utf-8"),
     "/orbit.js": ("orbit.js", "text/javascript; charset=utf-8"),
+    "/holo00.js": ("holo00.js", "text/javascript; charset=utf-8"),
+    "/assets/gn0000-holo.bin": ("assets/gn0000-holo.bin", "application/octet-stream"),
     "/mark.png": ("mark.png", "image/png"),
     "/wordmark.png": ("wordmark.png", "image/png"),
     "/orbit.webp": ("orbit.webp", "image/webp"),
