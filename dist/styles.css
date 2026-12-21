@@ -116,11 +116,6 @@
   --accent-soft: rgba(255, 105, 176, 0.13);
   --accent-glow: rgba(255, 105, 176, 0.32);
 
-  /* Emblem Rose-Silver Shimmer */
-  --emblem-hi: #fff0f8;
-  --emblem-mid: #ff98cc;
-  --emblem-lo: #d93c8c;
-
   /* Typography Families */
   --font-display: "Michroma", "Rajdhani", sans-serif;
   --font-ui: "Rajdhani", "Space Grotesk", "PingFang SC", "Hiragino Sans GB", sans-serif;
@@ -141,9 +136,6 @@
   --accent-glow: rgba(255, 46, 147, 0.48);
   --edge: rgba(255, 136, 200, 0.28);
   --edge-strong: rgba(255, 166, 214, 0.48);
-  --emblem-hi: #ffffff;
-  --emblem-mid: #ff70b8;
-  --emblem-lo: #e61c7e;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -241,7 +233,7 @@ textarea:focus { outline: none; }
   height: clamp(3.45rem, 5.2vw, 4.4rem);
   object-fit: contain;
   filter: drop-shadow(0 2px 14px var(--accent-glow));
-  transition: filter 420ms var(--enter), transform 420ms var(--enter);
+  transition: filter 420ms var(--enter);
 }
 
 :root[data-trans-am="active"] .cb-emblem {
@@ -747,6 +739,7 @@ kbd {
   line-height: 1.5;
 }
 .feedback[data-error="true"] { color: var(--danger); }
+#voice-feedback:empty { min-height: 0; margin: 0; }
 
 /* ============================================================================
    VEDA VOICE CONSOLE — SPACIOUS TWO-TIER ACOUSTIC INSTRUMENT ARCHITECTURE
@@ -836,15 +829,16 @@ kbd {
 
 .voice-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: .65rem;
 }
 
 /* Sculptural Trans-AM Sakura Record Core Button */
 .record-button {
-  min-width: 11.8rem;
+  width: 11.8rem;
   min-height: 3.1rem;
-  padding: .55rem 1.3rem;
+  padding: .55rem .9rem;
   border-radius: 999px;
   color: #fff6fa;
   background: linear-gradient(135deg, rgba(255, 92, 168, 0.28), rgba(154, 24, 92, 0.34));
@@ -957,7 +951,7 @@ kbd {
   height: 3.35rem;
 }
 
-/* Precision Orbitron Instrumentation Clock */
+/* Recording clock */
 .voice-clock {
   display: flex;
   align-items: center;
@@ -970,7 +964,7 @@ kbd {
   gap: .1em;
   margin: 0;
   color: var(--text);
-  font: 500 clamp(1.55rem, 2.3vw, 2.05rem)/1 var(--font-num);
+  font: 500 clamp(1.55rem, 2.3vw, 2.05rem)/1 var(--mono);
   font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: .02em;
   text-shadow: 0 0 16px rgba(255, 128, 194, 0.24);
@@ -1164,7 +1158,8 @@ kbd {
   .stations .station-switch .station-meta,
   .stations .station-switch .station-code { display: none; }
   textarea { height: 9.5rem; }
-  .voice-deck-row { grid-template-columns: 1fr; grid-template-areas: "actions" "clock" "scope"; }
+  .voice-output-head { flex-wrap: wrap; gap: .25rem .5rem; }
+  .voice-deck-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "actions" "clock" "scope"; }
   .voice-clock { justify-content: flex-start; }
   .voice-stages li { font-size: .54rem; letter-spacing: .06em; }
 }

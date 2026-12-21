@@ -34,7 +34,7 @@ STATIC_FILES = {
     "/orbit.js": ("orbit.js", "text/javascript; charset=utf-8"),
     "/holo00.js": ("holo00.js", "text/javascript; charset=utf-8"),
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
-    "/assets/gn0000-holo.bin": ("assets/gn0000-holo.bin", "application/octet-stream"),
+    "/assets/gn0000-holo.png": ("assets/gn0000-holo.png", "image/png"),
     "/assets/cb-crest.png": ("assets/cb-crest.png", "image/png"),
     "/assets/favicon-32.png": ("assets/favicon-32.png", "image/png"),
     "/assets/favicon-192.png": ("assets/favicon-192.png", "image/png"),
@@ -158,6 +158,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if content_type in ("video/mp4", "audio/mp4"):
                     self.reply_media(body, content_type)
+                elif route == "/favicon.ico" and not parsed.query:
+                    self.reply(200, body, content_type, cache_control="no-cache")
                 elif route == "/favicon.ico" or route.startswith("/assets/"):
                     self.reply(200, body, content_type, cache_control="public, max-age=3600")
                 else:
