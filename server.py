@@ -34,6 +34,20 @@ STATIC_FILES = {
     "/orbit.js": ("orbit.js", "text/javascript; charset=utf-8"),
     "/holo00.js": ("holo00.js", "text/javascript; charset=utf-8"),
     "/assets/gn0000-holo.bin": ("assets/gn0000-holo.bin", "application/octet-stream"),
+    "/assets/gn0000-holo.png": ("assets/gn0000-holo.png", "image/png"),
+    "/assets/transam-logo.png": ("assets/transam-logo.png", "image/png"),
+    "/assets/cosmos-milkyway.webp": ("assets/cosmos-milkyway.webp", "image/webp"),
+    "/assets/fonts/michroma-400.woff2": ("assets/fonts/michroma-400.woff2", "font/woff2"),
+    "/assets/fonts/orbitron-500.woff2": ("assets/fonts/orbitron-500.woff2", "font/woff2"),
+    "/assets/fonts/orbitron-700.woff2": ("assets/fonts/orbitron-700.woff2", "font/woff2"),
+    "/assets/fonts/rajdhani-500.woff2": ("assets/fonts/rajdhani-500.woff2", "font/woff2"),
+    "/assets/fonts/rajdhani-600.woff2": ("assets/fonts/rajdhani-600.woff2", "font/woff2"),
+    "/assets/fonts/rajdhani-700.woff2": ("assets/fonts/rajdhani-700.woff2", "font/woff2"),
+    "/assets/fonts/space-grotesk-400.woff2": ("assets/fonts/space-grotesk-400.woff2", "font/woff2"),
+    "/assets/fonts/space-grotesk-500.woff2": ("assets/fonts/space-grotesk-500.woff2", "font/woff2"),
+    "/assets/fonts/space-grotesk-600.woff2": ("assets/fonts/space-grotesk-600.woff2", "font/woff2"),
+    "/assets/fonts/jetbrains-mono-400.woff2": ("assets/fonts/jetbrains-mono-400.woff2", "font/woff2"),
+    "/assets/fonts/jetbrains-mono-500.woff2": ("assets/fonts/jetbrains-mono-500.woff2", "font/woff2"),
     "/mark.png": ("mark.png", "image/png"),
     "/wordmark.png": ("wordmark.png", "image/png"),
     "/orbit.webp": ("orbit.webp", "image/webp"),
@@ -94,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(name, value)
             self.send_header(
                 "Content-Security-Policy",
-                f"default-src 'self'; connect-src 'self' ws://{self.authority}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+                f"default-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' ws://{self.authority}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
             )
             self.end_headers()
             self.wfile.write(body)

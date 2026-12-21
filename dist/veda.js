@@ -382,39 +382,60 @@
     const ctx = scopeContext;
     const width = scope.width;
     const height = scope.height;
-    const center = height * 0.37;
-    const spectrumBase = height - 5;
+    const center = height * 0.48;
+    const spectrumBase = height - 4;
     ctx.clearRect(0, 0, width, height);
-    ctx.strokeStyle = "#573149";
-    ctx.lineWidth = Math.max(1, width / 400);
+
+    // Subtle Trans-AM rose hairline center axis & delicate micro-ticks
+    ctx.strokeStyle = "rgba(255, 168, 214, 0.14)";
+    ctx.lineWidth = Math.max(1, width / 600);
     ctx.beginPath();
-    for (let column = 1; column < 10; column++) {
-      const x = width * column / 10;
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-    }
-    for (const y of [height * .15, center, height * .60, spectrumBase]) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+    ctx.moveTo(0, center);
+    ctx.lineTo(width, center);
+    for (let column = 1; column < 12; column++) {
+      const x = width * column / 12;
+      ctx.moveTo(x, center - height * 0.08);
+      ctx.lineTo(x, center + height * 0.08);
     }
     ctx.stroke();
-    ctx.strokeStyle = samples ? "#ff95c8" : "#b46990";
-    ctx.lineWidth = Math.max(1, width / 240);
+
+    // Delicate rose-sakura spectrum bars along lower baseline
+    const barCount = 48;
+    const barSlot = width / barCount;
+    for (let band = 0; band < barCount; band++) {
+      const index = Math.floor(band * band * 0.068);
+      const energy = bins ? (bins[index] || 0) / 255 : 0;
+      const barHeight = Math.max(1.5, energy * height * 0.36);
+      const alpha = bins ? 0.22 + energy * 0.56 : 0.14;
+      ctx.fillStyle = band < 20
+        ? `rgba(255, 92, 168, ${alpha.toFixed(3)})`
+        : `rgba(255, 178, 220, ${(alpha * 0.85).toFixed(3)})`;
+      ctx.fillRect(
+        band * barSlot + 1,
+        spectrumBase - barHeight,
+        Math.max(1.5, barSlot - 3),
+        barHeight,
+      );
+    }
+
+    // Silky luminous Trans-AM sakura waveform trace
+    ctx.save();
+    ctx.strokeStyle = samples ? "#ffbadf" : "rgba(255, 148, 204, 0.52)";
+    ctx.lineWidth = Math.max(1.4, width / 320);
+    if (samples) {
+      ctx.shadowColor = "rgba(255, 56, 154, 0.72)";
+      ctx.shadowBlur = Math.max(4, width / 90);
+    }
     ctx.beginPath();
-    for (let point = 0; point <= 140; point++) {
-      const x = width * point / 140;
-      const sample = samples ? samples[Math.floor(point * (samples.length - 1) / 140)] : 0;
-      const y = center + Math.max(-1, Math.min(1, sample * 2.4)) * height * .23;
+    for (let point = 0; point <= 160; point++) {
+      const x = width * point / 160;
+      const sample = samples ? samples[Math.floor(point * (samples.length - 1) / 160)] : 0;
+      const y = center + Math.max(-1, Math.min(1, sample * 2.5)) * height * 0.36;
       if (point === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
-    for (let band = 0; band < 34; band++) {
-      const index = Math.floor(band * band * .115);
-      const heightOfBar = bins ? Math.max(1, bins[index] / 255 * height * .27) : 1;
-      ctx.fillStyle = band < 13 ? "#e765a4" : "#a267b5";
-      ctx.fillRect(band * width / 34, spectrumBase - heightOfBar, Math.max(1, width / 34 - 2), heightOfBar);
-    }
+    ctx.restore();
   }
 
   new ResizeObserver(() => {
