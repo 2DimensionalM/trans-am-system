@@ -61,7 +61,7 @@
           <h1 class="brand-heading">
             <span class="sr-only">Trans-Am 00 System</span>
             <!-- Custom Gundam 00 Inspired Slanted Blade Wordmark + Twin 00 Orbital Rings -->
-            <svg class="brand-wordmark" viewBox="0 0 436 58" width="332" height="44" aria-hidden="true" focusable="false">
+            <svg class="brand-wordmark" viewBox="0 0 448 66" width="340" height="50" aria-hidden="true" focusable="false">
               <defs>
                 <linearGradient id="g00-word-grad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="var(--logo-top)"/>
@@ -74,24 +74,24 @@
                 </linearGradient>
               </defs>
               <!-- Signature Gundam 00 sharp upper horizontal speed blade extending from left -->
-              <polygon points="2,10 14,5 288,5 283,10" fill="url(#g00-word-grad)" opacity="0.92"/>
+              <polygon points="2,14 14,9 292,9 287,14" fill="url(#g00-word-grad)" opacity="0.92"/>
               <!-- Crisp forward-slanted geometric TRANS-AM typography -->
               <g transform="skewX(-17)">
-                <text x="20" y="42" fill="url(#g00-word-grad)" font-family="system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-weight="800" font-size="33" letter-spacing="2.4">TRANS-AM</text>
+                <text x="22" y="46" fill="url(#g00-word-grad)" font-family="system-ui, -apple-system, 'Helvetica Neue', sans-serif" font-weight="800" font-size="33" letter-spacing="2.4">TRANS-AM</text>
               </g>
               <!-- Iconic Gundam 00 Twin Slanted Orbital "00" Rings with horizontal SYSTEM cut-bar -->
-              <g transform="translate(278, 0)">
+              <g transform="translate(282, 3)">
                 <!-- Left 0 ring -->
-                <ellipse cx="36" cy="30" rx="22" ry="25" transform="rotate(20 36 30)" fill="none" stroke="url(#g00-ring-grad)" stroke-width="6.5"/>
+                <ellipse cx="36" cy="30" rx="21" ry="24" transform="rotate(20 36 30)" fill="none" stroke="url(#g00-ring-grad)" stroke-width="6.2"/>
                 <!-- Right 0 ring -->
-                <ellipse cx="80" cy="30" rx="22" ry="25" transform="rotate(20 80 30)" fill="none" stroke="url(#g00-ring-grad)" stroke-width="6.5"/>
+                <ellipse cx="80" cy="30" rx="21" ry="24" transform="rotate(20 80 30)" fill="none" stroke="url(#g00-ring-grad)" stroke-width="6.2"/>
                 <!-- Horizontal Gundam 00 ribbon cutting cleanly across the Twin 00 rings -->
-                <polygon points="6,25 144,25 154,32 108,32 104,35 2,35" fill="var(--ribbon-bg)" stroke="url(#g00-ring-grad)" stroke-width="0.9"/>
-                <polygon points="107,28 148,28 156,31 105,31" fill="url(#g00-ring-grad)"/>
+                <polygon points="6,25 144,25 156,32 108,32 104,35 2,35" fill="var(--ribbon-bg)" stroke="url(#g00-ring-grad)" stroke-width="0.9"/>
+                <polygon points="107,28 148,28 158,31 105,31" fill="url(#g00-ring-grad)"/>
                 <text x="58" y="32.7" text-anchor="middle" fill="var(--logo-top)" font-family="ui-monospace, 'SFMono-Regular', Consolas, monospace" font-weight="700" font-size="8.6" letter-spacing="3.6">SYSTEM</text>
               </g>
               <!-- Fine lower speed underline rule -->
-              <polygon points="14,51 274,51 270,53.5 10,53.5" fill="url(#g00-word-grad)" opacity="0.48"/>
+              <polygon points="14,55 278,55 274,57.5 10,57.5" fill="url(#g00-word-grad)" opacity="0.48"/>
             </svg>
             <span class="brand-sub">
               <span class="brand-code">GN-0000</span>
@@ -185,10 +185,13 @@
 
       <div class="action-bar">
         <div class="model"><span>Model</span> TranslateGemma 4B</div>
-        <button id="translate" class="primary-button" type="submit" disabled>
-          <span id="translate-label">Translate</span>
-          <kbd aria-hidden="true">⌘ ↵</kbd>
-        </button>
+        <div class="action-controls">
+          <div id="translate-timings" class="voice-timings translate-timings" aria-live="polite"></div>
+          <button id="translate" class="primary-button" type="submit" disabled>
+            <span id="translate-label">Translate</span>
+            <kbd aria-hidden="true">⌘ ↵</kbd>
+          </button>
+        </div>
       </div>
     </form>
 
