@@ -952,7 +952,10 @@
             output += event.delta;
             updateLivePrompt(output.trimStart());
           }
-          if (event.done) completed = true;
+          if (event.done) {
+            output = event.prompt ?? output;
+            completed = true;
+          }
         }
       }
       if (!completed || !output.trim()) throw new Error("The editor stopped before finishing the prompt.");

@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 from threading import Thread
 import unittest
-from contextlib import closing
+from contextlib import closing, nullcontext
 from unittest.mock import patch
 import uuid
 
@@ -89,6 +89,47 @@ class PromptArchiveTest(unittest.TestCase):
             code, _ = self.post("/api/voice/refine", payload, "application/json")
         self.assertEqual(code, 503)
         self.assertEqual(self.row(), [(key, "Original", "Original", 4.0, None)])
+
+    def test_refinement_preserves_distinct_names_in_final_response_and_archive(self):
+        self.start_server()
+        cases = [
+            ("Check Orca.", "Check Ollama.", "Check Orca."),
+            ("检查奥尔卡的语音输入。", "检查 Ollama 的语音输入。", "检查Orca的语音输入。"),
+            ("在沃尔卡里测试听写。", "在 Ollama 里测试听写。", "在Orca里测试听写。"),
+            ("联系奥尔卡。", "联系 Orca。", "联系奥尔卡。"),
+            ("Check Ollama.", "Check Orca.", "Check Ollama."),
+            ("Check Orca with Ollama.", "Check Ollama with Ollama.", "Check Orca with Ollama."),
+            ("Check Orca with Ollama.", "Check Ollama with Orca.", "Check Orca with Ollama."),
+            ("Uh, check Orca with Ollama.", "Check Orca with Ollama.", "Check Orca with Ollama."),
+        ]
+        for raw, generated, expected in cases:
+            for stream in (False, True):
+                with self.subTest(raw=raw, generated=generated, stream=stream):
+                    key = str(uuid.uuid4())
+                    prompt_library.save_transcript(key, raw, 2.0)
+                    payload = json.dumps({"text": raw, "recordingId": key})
+                    split = len(generated) // 2
+                    chunks = [generated[:split], generated[split:]]
+                    lines = [
+                        json.dumps({"message": {"content": chunk}}).encode() for chunk in chunks
+                    ] + [b'{"done": true}']
+                    with patch("voice.check_model"), patch(
+                        "voice.ollama_request", return_value={"message": {"content": generated}},
+                    ), patch("voice.ollama_response", return_value=nullcontext(lines)):
+                        accept = "application/x-ndjson" if stream else "application/json"
+                        status, result = self.post("/api/voice/refine", payload, "application/json", Accept=accept)
+                    self.assertEqual(status, 200)
+                    if stream:
+                        events = [json.loads(line) for line in result.splitlines()]
+                        self.assertEqual([event["delta"] for event in events[:-1]], chunks)
+                        self.assertTrue(events[-1]["done"])
+                        final = events[-1].get("prompt", "".join(chunks))
+                    else:
+                        final = json.loads(result)["prompt"]
+                    self.assertEqual(final, expected)
+                    row = next(row for row in self.row() if row[0] == key)
+                    self.assertEqual(row[1:3], (raw, expected))
+                    self.assertIsNotNone(row[-1])
 
     def test_legacy_manually_saved_prompt_is_preserved(self):
         self.database.parent.mkdir()

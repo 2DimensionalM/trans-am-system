@@ -373,7 +373,7 @@ class Handler(BaseHTTPRequestHandler):
                         if event.get("delta"):
                             parts.append(event["delta"])
                         if event.get("done"):
-                            save_refinement(record_id, "".join(parts).strip())
+                            save_refinement(record_id, event.get("prompt", "".join(parts).strip()))
                     send_event(event)
                     if not connected and not record_id:
                         break

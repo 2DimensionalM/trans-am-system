@@ -237,11 +237,13 @@ class OllamaContextAndCacheTest(unittest.TestCase):
         self.assertEqual(voice.normalize_asr_homophones(travel_sample), travel_sample)
 
     def test_sanitize_asr_output_strips_hotword_echo_and_keeps_real_speech(self):
+        self.assertIn("Orca", voice.ASR_HOTWORDS)
         echo = ", ".join(voice.ASR_HOTWORDS)
         self.assertEqual(voice.sanitize_asr_output(echo), "")
         self.assertEqual(voice.sanitize_asr_output(echo + "。"), "")
-        self.assertEqual(voice.sanitize_asr_output(", ".join(voice.ASR_HOTWORDS[:5])), "")
-        real = "现在测试 Trans-Am System 和 Veda 的 README.md 识别。"
+        through_orca = voice.ASR_HOTWORDS.index("Orca") + 1
+        self.assertEqual(voice.sanitize_asr_output(", ".join(voice.ASR_HOTWORDS[:through_orca])), "")
+        real = "现在测试 Orca 和 Ollama 的识别。"
         self.assertEqual(voice.sanitize_asr_output(real), real)
 
     def test_warm_editor_async_prewarms_prefix_and_respects_asr_lock(self):
@@ -473,10 +475,13 @@ Object.defineProperty(BaseAudioContext.prototype, "audioWorklet", {
 class AudioContext extends BaseAudioContext {}
 
 const fetchCalls = [];
+const copied = [];
 const sandbox = {
   console,
   setTimeout,
   clearTimeout,
+  AbortController,
+  TextDecoder,
   Event: class Event { constructor(type) { this.type = type; } },
   DOMException: class DOMException extends Error {
     constructor(msg, name) { super(msg); this.name = name; }
@@ -500,7 +505,7 @@ const sandbox = {
         throw new Error("unexpected getUserMedia");
       },
     },
-    clipboard: { writeText: async () => {} },
+    clipboard: { writeText: async (text) => { copied.push(text); } },
   },
   document: {
     querySelector: (sel) => getEl(sel),
@@ -509,6 +514,9 @@ const sandbox = {
   addEventListener() {},
   fetch: async (url, opts) => {
     fetchCalls.push({ url, method: opts?.method || "GET" });
+    if (url === "/api/voice/refine") {
+      return new Response(scenario.refinementEvents.map(event => JSON.stringify(event) + "\n").join(""));
+    }
     if (url === "/api/voice/status") {
       return {
         ok: true,
@@ -556,7 +564,22 @@ vm.runInNewContext(vedaSource, sandbox, { filename: "veda.js" });
       monitorDisabled: getEl("#voice-monitor").disabled,
     };
   }
-  process.stdout.write(JSON.stringify({ initial, afterClick }));
+  let refined = null;
+  if (scenario.refinementEvents) {
+    getEl("#voice-transcript").value = scenario.raw;
+    getEl("#show-transcript").click();
+    getEl("#voice-refine").click();
+    await new Promise(r => setTimeout(r, 30));
+    getEl("#voice-copy").click();
+    getEl("#show-transcript").click();
+    getEl("#voice-copy").click();
+    refined = {
+      prompt: getEl("#voice-prompt").value,
+      completed: getEl("#veda-panel").dataset.complete,
+      copied,
+    };
+  }
+  process.stdout.write(JSON.stringify({ initial, afterClick, refined }));
 })();
 """
         proc = subprocess.run(
@@ -601,6 +624,20 @@ vm.runInNewContext(vedaSource, sandbox, { filename: "veda.js" });
         source = self.VEDA_JS.read_text(encoding="utf-8")
         self.assertIn('copyLabel.textContent = selected === prompt ? "Copy prompt" : "Copy raw"', source)
         self.assertIn("autoReveal: true", source)
+
+    def test_veda_displays_and_copies_protected_final_prompt(self):
+        raw = "在奥尔卡里测试听写。"
+        protected = "在Orca里测试听写。"
+        result = self._run_veda_harness({
+            "raw": raw,
+            "refinementEvents": [
+                {"delta": "在 Ollama 里测试听写。"},
+                {"done": True, "prompt": protected},
+            ],
+        })
+        self.assertEqual(result["refined"], {
+            "prompt": protected, "completed": "true", "copied": [protected, raw],
+        })
 
 
 if __name__ == "__main__":
