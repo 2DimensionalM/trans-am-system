@@ -104,10 +104,10 @@
       float depthFade = clamp(1.38 - vDepth * 0.30, 0.20, 1.0);
 
       // Scanner wave illuminates lines in sakura-white as it sweeps across the suit
-      col = mix(col, whiteHot, clamp(vScan * 0.66, 0.0, 0.86));
+      col = mix(col, whiteHot, clamp(vScan * 0.68, 0.0, 0.88));
       float transBoost = 1.0 + uTransAm * 0.36;
-      float alpha = vWeight * zoneBoost * depthFade * scanLines * (0.44 + vScan * 0.58) * transBoost * uFocusDim;
-      alpha = clamp(alpha, 0.06, 0.96);
+      float alpha = vWeight * zoneBoost * depthFade * scanLines * (0.56 + vScan * 0.58) * transBoost * uFocusDim;
+      alpha = clamp(alpha, 0.09, 0.98);
 
       gl_FragColor = vec4(col * alpha, alpha);
     }
@@ -244,8 +244,8 @@
         boost = 1.02;
       }
 
-      col = mix(col, whiteHot, clamp(core * 0.48 + vScan * 0.60 + vSpark * 0.18, 0.0, 0.90));
-      float alpha = shape * vAlpha * boost * (0.68 + vScan * 0.58) * (1.0 + uTransAm * 0.36) * uFocusDim;
+      col = mix(col, whiteHot, clamp(core * 0.50 + vScan * 0.62 + vSpark * 0.18, 0.0, 0.92));
+      float alpha = shape * vAlpha * boost * (0.76 + vScan * 0.58) * (1.0 + uTransAm * 0.36) * uFocusDim;
       alpha = clamp(alpha, 0.0, 0.98);
 
       gl_FragColor = vec4(col * alpha, alpha);
@@ -489,25 +489,25 @@
   //   "full" — Wide Full-Body Levitating Orbit (uploaded_media_1 full silhouette!)
   const PRESETS = {
     bust: {
-      dist: 1.86,
+      dist: 1.98,
       targetX: -0.02,
-      targetY: 0.34,
+      targetY: 0.44,
       targetZ: 0.0,
-      baseYaw: 0.36,
-      pitch: -0.04,
+      baseYaw: 0.34,
+      pitch: -0.03,
       fovDeg: 38,
-      viewScale: 1.28,
+      viewScale: 1.38,
       orbitSpeed: 0.0,
     },
     full: {
-      dist: 2.74,
+      dist: 3.16,
       targetX: 0.0,
-      targetY: -0.01,
+      targetY: 0.03,
       targetZ: 0.0,
       baseYaw: -0.32,
       pitch: 0.04,
       fovDeg: 38,
-      viewScale: 1.70,
+      viewScale: 1.84,
       orbitSpeed: 0.19,
     },
   };
