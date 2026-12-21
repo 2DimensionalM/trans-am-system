@@ -104,10 +104,10 @@
       float depthFade = clamp(1.38 - vDepth * 0.30, 0.20, 1.0);
 
       // Scanner wave illuminates lines in sakura-white as it sweeps across the suit
-      col = mix(col, whiteHot, clamp(vScan * 0.62, 0.0, 0.82));
-      float transBoost = 1.0 + uTransAm * 0.34;
-      float alpha = vWeight * zoneBoost * depthFade * scanLines * (0.28 + vScan * 0.52) * transBoost * uFocusDim;
-      alpha = clamp(alpha, 0.03, 0.92);
+      col = mix(col, whiteHot, clamp(vScan * 0.66, 0.0, 0.86));
+      float transBoost = 1.0 + uTransAm * 0.36;
+      float alpha = vWeight * zoneBoost * depthFade * scanLines * (0.44 + vScan * 0.58) * transBoost * uFocusDim;
+      alpha = clamp(alpha, 0.06, 0.96);
 
       gl_FragColor = vec4(col * alpha, alpha);
     }
@@ -189,13 +189,13 @@
       float depthFade = clamp(1.36 - clip.w * 0.28, 0.22, 1.0);
       float twinkle = 0.74 + 0.26 * sin(uTime * 2.8 + phase * 3.1);
 
-      float baseSize = 2.05;
-      if (aZone > 3.5) baseSize = 2.85;
-      else if (aZone > 2.5) baseSize = 3.05;
-      else if (aZone > 1.5) baseSize = 2.45;
+      float baseSize = 2.65;
+      if (aZone > 3.5) baseSize = 3.55;
+      else if (aZone > 2.5) baseSize = 3.75;
+      else if (aZone > 1.5) baseSize = 3.10;
 
-      float perspSize = (baseSize * (0.76 + aWeight * 0.52) + scan * 1.85 + isStream * 1.15) * uViewScale * uPixelRatio / max(clip.w, 0.45);
-      gl_PointSize = clamp(perspSize, 1.15, 10.5 * uPixelRatio);
+      float perspSize = (baseSize * (0.82 + aWeight * 0.54) + scan * 2.15 + isStream * 1.45) * uViewScale * uPixelRatio / max(clip.w, 0.45);
+      gl_PointSize = clamp(perspSize, 1.45, 12.5 * uPixelRatio);
 
       vZone = aZone;
       vWeight = aWeight;
@@ -244,9 +244,9 @@
         boost = 1.02;
       }
 
-      col = mix(col, whiteHot, clamp(core * 0.45 + vScan * 0.58 + vSpark * 0.16, 0.0, 0.88));
-      float alpha = shape * vAlpha * boost * (0.54 + vScan * 0.56) * (1.0 + uTransAm * 0.34) * uFocusDim;
-      alpha = clamp(alpha, 0.0, 0.95);
+      col = mix(col, whiteHot, clamp(core * 0.48 + vScan * 0.60 + vSpark * 0.18, 0.0, 0.90));
+      float alpha = shape * vAlpha * boost * (0.68 + vScan * 0.58) * (1.0 + uTransAm * 0.36) * uFocusDim;
+      alpha = clamp(alpha, 0.0, 0.98);
 
       gl_FragColor = vec4(col * alpha, alpha);
     }
@@ -489,25 +489,25 @@
   //   "full" — Wide Full-Body Levitating Orbit (uploaded_media_1 full silhouette!)
   const PRESETS = {
     bust: {
-      dist: 1.62,
-      targetX: -0.04,
-      targetY: 0.44,
+      dist: 1.86,
+      targetX: -0.02,
+      targetY: 0.34,
       targetZ: 0.0,
-      baseYaw: 0.42,
+      baseYaw: 0.36,
       pitch: -0.04,
       fovDeg: 38,
-      viewScale: 1.16,
+      viewScale: 1.28,
       orbitSpeed: 0.0,
     },
     full: {
-      dist: 2.94,
+      dist: 2.74,
       targetX: 0.0,
-      targetY: 0.01,
+      targetY: -0.01,
       targetZ: 0.0,
-      baseYaw: -0.34,
-      pitch: 0.05,
+      baseYaw: -0.32,
+      pitch: 0.04,
       fovDeg: 38,
-      viewScale: 1.56,
+      viewScale: 1.70,
       orbitSpeed: 0.19,
     },
   };
@@ -954,6 +954,7 @@
         cam.viewScale = p.viewScale;
         cam.orbitAngle = 0;
         cam.tabImpulse = 0;
+        cam.stationYaw = 0;
         drawFrame();
       }
     },
