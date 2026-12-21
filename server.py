@@ -33,8 +33,12 @@ STATIC_FILES = {
     "/voice-worklet.js": ("voice-worklet.js", "text/javascript; charset=utf-8"),
     "/orbit.js": ("orbit.js", "text/javascript; charset=utf-8"),
     "/holo00.js": ("holo00.js", "text/javascript; charset=utf-8"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
     "/assets/gn0000-holo.bin": ("assets/gn0000-holo.bin", "application/octet-stream"),
-    "/assets/gn0000-holo.png": ("assets/gn0000-holo.png", "image/png"),
+    "/assets/cb-crest.png": ("assets/cb-crest.png", "image/png"),
+    "/assets/favicon-32.png": ("assets/favicon-32.png", "image/png"),
+    "/assets/favicon-192.png": ("assets/favicon-192.png", "image/png"),
+    "/assets/apple-touch-icon.png": ("assets/apple-touch-icon.png", "image/png"),
     "/assets/transam-logo.png": ("assets/transam-logo.png", "image/png"),
     "/assets/cosmos-milkyway.webp": ("assets/cosmos-milkyway.webp", "image/webp"),
     "/assets/fonts/michroma-400.woff2": ("assets/fonts/michroma-400.woff2", "font/woff2"),
@@ -97,12 +101,12 @@ class Handler(BaseHTTPRequestHandler):
     def authority(self):
         return f"{HOST}:{self.server.server_port}"
 
-    def reply(self, status, body, content_type, extra_headers=()):
+    def reply(self, status, body, content_type, extra_headers=(), cache_control="no-store"):
         try:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("X-Content-Type-Options", "nosniff")
             for name, value in extra_headers:
                 self.send_header(name, value)
@@ -154,6 +158,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if content_type in ("video/mp4", "audio/mp4"):
                     self.reply_media(body, content_type)
+                elif route == "/favicon.ico" or route.startswith("/assets/"):
+                    self.reply(200, body, content_type, cache_control="public, max-age=3600")
                 else:
                     self.reply(200, body, content_type)
             return

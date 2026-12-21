@@ -230,17 +230,22 @@ textarea:focus { outline: none; }
 .brand {
   display: flex;
   align-items: center;
-  gap: clamp(.75rem, 1.5vw, 1.15rem);
+  gap: clamp(.65rem, 1.25vw, .95rem);
   min-width: 0;
 }
 
 .cb-emblem {
   flex: none;
   display: block;
-  width: clamp(2.7rem, 4.2vw, 3.35rem);
-  height: auto;
-  filter: drop-shadow(0 0 14px var(--accent-glow));
-  transition: filter 420ms var(--enter);
+  width: clamp(3.45rem, 5.2vw, 4.4rem);
+  height: clamp(3.45rem, 5.2vw, 4.4rem);
+  object-fit: contain;
+  filter: drop-shadow(0 2px 14px var(--accent-glow));
+  transition: filter 420ms var(--enter), transform 420ms var(--enter);
+}
+
+:root[data-trans-am="active"] .cb-emblem {
+  filter: drop-shadow(0 2px 22px rgba(255, 46, 147, 0.62));
 }
 
 .brand-copy { min-width: 0; }
