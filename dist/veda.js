@@ -24,6 +24,7 @@
   const timings = document.querySelector("#voice-timings");
   const stages = panel.querySelectorAll(".voice-stages li");
   const copy = document.querySelector("#voice-copy");
+  const copyLabel = document.querySelector("#voice-copy-label");
   const copyStatus = document.querySelector("#voice-copy-status");
   const message = document.querySelector("#voice-feedback");
 
@@ -55,6 +56,7 @@
   let selected = prompt;
   let refining = false;
   let promptReady = false;
+  let userTouchedTranscript = false;
   let refineAbortController;
   let elapsedASR;
   let elapsedRefinement;
@@ -150,6 +152,7 @@
     prompt.setAttribute("aria-busy", String(refining));
     panel.dataset.refining = String(refining);
     copy.setAttribute("aria-label", selected === prompt ? "Copy prompt" : "Copy raw transcript");
+    if (copyLabel) copyLabel.textContent = selected === prompt ? "Copy prompt" : "Copy raw";
     updateBadges();
     updateStages(message.dataset.error === "true");
   }
@@ -657,9 +660,10 @@
           asrStopStarted = undefined;
         }
         elapsedRefinement = undefined;
+        userTouchedTranscript = false;
         updateTimings();
-        setState("ready", "Ready", "Raw transcript ready to edit. Qwen3 8B is refining in the background…");
-        refineTranscript({ background: true });
+        setState("ready", "Ready", "Transcript finalized. Refining prompt with Qwen3 8B…");
+        refineTranscript({ background: true, autoReveal: true });
       } else if (data.type === "error") {
         settled = true;
         streamingActive = false;
@@ -817,10 +821,11 @@
       elapsedASR = (performance.now() - started) / 1000;
       asrStopStarted = undefined;
       elapsedRefinement = undefined;
+      userTouchedTranscript = false;
       updateTimings();
       selectDraft(transcript);
-      setState("ready", "Ready", "Raw transcript ready to edit. Qwen3 8B is refining in the background…");
-      refineTranscript({ background: true });
+      setState("ready", "Ready", "Transcript finalized. Refining prompt with Qwen3 8B…");
+      refineTranscript({ background: true, autoReveal: true });
     } catch (error) {
       asrStopStarted = undefined;
       setState("ready", "Ready", error instanceof TypeError
@@ -829,7 +834,13 @@
     }
   }
 
-  async function refineTranscript({ background = false } = {}) {
+  function updateLivePrompt(text) {
+    const nearBottom = prompt.scrollHeight - prompt.scrollTop - prompt.clientHeight < 48;
+    prompt.value = text;
+    if (nearBottom) prompt.scrollTop = prompt.scrollHeight;
+  }
+
+  async function refineTranscript({ background = false, autoReveal = false } = {}) {
     const sourceText = transcript.value;
     if (!sourceText.trim()) return;
     abortRefinement();
@@ -844,11 +855,12 @@
     const previous = prompt.value;
     message.dataset.error = "false";
     message.textContent = background
-      ? "Raw transcript is ready to edit. Qwen3 8B is refining the prompt in the background…"
+      ? "Transcript finalized. Qwen3 8B is refining your prompt…"
       : "Qwen3 8B is refining the prompt. Your raw transcript stays editable.";
     updateDraftControls();
 
     const started = performance.now();
+    let revealed = selected === prompt;
     try {
       const response = await fetch("/api/voice/refine", {
         method: "POST",
@@ -860,7 +872,13 @@
         const data = await response.json();
         throw new Error(data.error || "Refinement failed.");
       }
-      await readRefinement(response, controller.signal);
+      await readRefinement(response, controller.signal, () => {
+        if (!revealed && autoReveal && !userTouchedTranscript && document.activeElement !== transcript) {
+          revealed = true;
+          selectDraft(prompt);
+          message.textContent = "Qwen3 8B is streaming your refined prompt…";
+        }
+      });
       if (refineAbortController !== controller) return;
       elapsedRefinement = (performance.now() - started) / 1000;
       updateTimings();
@@ -870,7 +888,7 @@
       panel.dataset.complete = "true";
       message.dataset.error = "false";
       message.textContent = selected === prompt
-        ? "Prompt ready."
+        ? "Prompt ready. Click Copy prompt or switch to Raw transcript."
         : "Refined prompt ready — click View prompt or switch to the Prompt tab when ready.";
       updateDraftControls();
     } catch (error) {
@@ -886,12 +904,13 @@
     }
   }
 
-  async function readRefinement(response, signal) {
+  async function readRefinement(response, signal, onFirstDelta) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let pending = "";
     let output = "";
     let completed = false;
+    let sawDelta = false;
     try {
       while (!completed) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -905,14 +924,18 @@
           const event = JSON.parse(line);
           if (event.error) throw new Error(event.error);
           if (event.delta) {
+            if (!sawDelta) {
+              sawDelta = true;
+              onFirstDelta?.();
+            }
             output += event.delta;
-            prompt.value = output.trimStart();
+            updateLivePrompt(output.trimStart());
           }
           if (event.done) completed = true;
         }
       }
       if (!completed || !output.trim()) throw new Error("The editor stopped before finishing the prompt.");
-      prompt.value = output.trim();
+      updateLivePrompt(output.trim());
     } finally {
       await reader.cancel().catch(() => {});
     }
@@ -934,7 +957,13 @@
     });
   }
   promptTab.addEventListener("click", () => selectDraft(prompt));
-  rawTab.addEventListener("click", () => selectDraft(transcript));
+  rawTab.addEventListener("click", () => {
+    if (refining) userTouchedTranscript = true;
+    selectDraft(transcript);
+  });
+  transcript.addEventListener("input", () => {
+    userTouchedTranscript = true;
+  });
   for (const draft of [prompt, transcript]) {
     draft.addEventListener("input", () => {
       updateDraftControls();
