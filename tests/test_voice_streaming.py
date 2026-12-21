@@ -208,15 +208,68 @@ class OllamaContextAndCacheTest(unittest.TestCase):
         with patch("voice.check_model") as mock_check:
             short_payload = voice.refinement_payload("请把端口改成 8101。", stream=True)
             self.assertEqual(short_payload["options"]["num_ctx"], 4096)
-            self.assertEqual(short_payload["options"]["num_predict"], 2048)
+            self.assertEqual(short_payload["options"]["num_predict"], voice.EDITOR_DEFAULT_NUM_PREDICT)
+            self.assertEqual(short_payload["options"]["temperature"], 0)
             self.assertEqual(short_payload["keep_alive"], "10m")
             self.assertFalse(short_payload["think"])
+            self.assertEqual(short_payload["messages"][:-1], list(voice.EDITOR_PREFIX_MESSAGES))
+            self.assertEqual(short_payload["messages"][-1]["role"], "user")
+            self.assertIn("<transcript>\n请把端口改成 8101。\n</transcript>", short_payload["messages"][-1]["content"])
 
-            long_text = "这是一段很长的口述内容。" * 200  # 2400 chars > 1300 threshold
+            two_min_text = "这是一段两分钟口述。" * 160  # 1600 chars <= 2400 threshold -> stays 4096!
+            two_min_payload = voice.refinement_payload(two_min_text, stream=True)
+            self.assertEqual(two_min_payload["options"]["num_ctx"], 4096)
+
+            long_text = "这是一段很长的口述内容。" * 250  # 3000 chars > 2400 threshold
             long_payload = voice.refinement_payload(long_text, stream=True)
             self.assertEqual(long_payload["options"]["num_ctx"], 8192)
-            self.assertEqual(long_payload["options"]["num_predict"], 3000)
-            self.assertEqual(mock_check.call_count, 2)
+            self.assertEqual(long_payload["options"]["num_predict"], voice.EDITOR_LARGE_NUM_PREDICT)
+            self.assertEqual(mock_check.call_count, 3)
+
+    def test_normalize_asr_homophones_and_context_gating(self):
+        dev_sample = "检查 Read Me 到 MD，让 A 镇帮忙看下，然后卡面的 push，顺便测试千问三八B。"
+        self.assertEqual(
+            voice.normalize_asr_homophones(dev_sample),
+            "检查 README.md，让 agent帮忙看下，然后commit push，顺便测试Qwen3 8B。",
+        )
+        # Negative control: non-dev context must leave "A 镇" intact.
+        travel_sample = "我周末打算开车去 A 镇逛逛，顺便拍点风景照。"
+        self.assertEqual(voice.normalize_asr_homophones(travel_sample), travel_sample)
+
+    def test_sanitize_asr_output_strips_hotword_echo_and_keeps_real_speech(self):
+        echo = ", ".join(voice.ASR_HOTWORDS)
+        self.assertEqual(voice.sanitize_asr_output(echo), "")
+        self.assertEqual(voice.sanitize_asr_output(echo + "。"), "")
+        self.assertEqual(voice.sanitize_asr_output(", ".join(voice.ASR_HOTWORDS[:5])), "")
+        real = "现在测试 Trans-Am System 和 Veda 的 README.md 识别。"
+        self.assertEqual(voice.sanitize_asr_output(real), real)
+
+    def test_warm_editor_async_prewarms_prefix_and_respects_asr_lock(self):
+        voice._EDITOR_WARMED_UNTIL = 0.0
+        voice._EDITOR_WARMING = False
+        calls = []
+        done = Event()
+
+        def fake_ollama(path, payload=None, timeout=4):
+            calls.append((path, payload))
+            if path == "/api/chat":
+                done.set()
+            return {"models": []}
+
+        with patch("voice.check_model"), patch("voice.ollama_request", side_effect=fake_ollama):
+            # When can_run returns False (active ASR), should NOT hit /api/chat.
+            voice.warm_editor_async(can_run=lambda: False)
+            done.wait(timeout=0.15)
+            self.assertEqual(calls, [])
+
+            # When idle, should preload at num_ctx=4096 with static EDITOR_PREFIX_MESSAGES.
+            voice.warm_editor_async(can_run=lambda: True)
+            self.assertTrue(done.wait(timeout=2.0))
+            chat_calls = [payload for path, payload in calls if path == "/api/chat"]
+            self.assertEqual(len(chat_calls), 1)
+            self.assertEqual(chat_calls[0]["options"]["num_ctx"], 4096)
+            self.assertEqual(chat_calls[0]["options"]["num_predict"], 1)
+            self.assertEqual(chat_calls[0]["messages"], list(voice.EDITOR_PREFIX_MESSAGES))
 
     def test_check_model_caches_tags_until_forced_or_cleared(self):
         tags = {"models": [{"name": "qwen3:8b"}]}
@@ -540,6 +593,14 @@ vm.runInNewContext(vedaSource, sandbox, { filename: "veda.js" });
         insecure = self._run_veda_harness({"hasMediaDevices": False, "isSecureContext": False})["initial"]
         self.assertEqual(insecure["state"], "unavailable")
         self.assertIn("secure context", insecure["message"])
+
+    def test_veda_copy_button_distinguishes_prompt_and_raw_transcript(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is required to execute dist/veda.js harness")
+        source = self.VEDA_JS.read_text(encoding="utf-8")
+        self.assertIn('copyLabel.textContent = selected === prompt ? "Copy prompt" : "Copy raw"', source)
+        self.assertIn("autoReveal: true", source)
 
 
 if __name__ == "__main__":
