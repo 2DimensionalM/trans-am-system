@@ -9,7 +9,10 @@ import socket
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 from prompt_library import LibraryError, get_recording, recording_id, save_refinement, save_transcript
-from translator import MAX_TEXT_BYTES, MODEL, TranslationError, check_model, translate
+from translator import (
+    MAX_TEXT_BYTES, MODEL, TranslationError, check_model, stream_translation,
+    translate, translate_with_metrics, translation_payload, warm_translator_async,
+)
 from voice import MODEL as ASR_MODEL_PATH
 from voice import (
     EDITOR_MODEL, INPUT_FORMATS, MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, MAX_PCM_BYTES,
@@ -43,7 +46,22 @@ class LocalServer(ThreadingHTTPServer):
 
     def __init__(self, address, handler):
         self.voice = VoiceEngine()
+        self._refinement_lock = Lock()
+        self._active_refinements = 0
         super().__init__(address, handler)
+
+    def begin_refinement(self):
+        with self._refinement_lock:
+            self._active_refinements += 1
+
+    def end_refinement(self):
+        with self._refinement_lock:
+            self._active_refinements = max(0, self._active_refinements - 1)
+
+    def can_prewarm_translator(self):
+        with self._refinement_lock:
+            refining = self._active_refinements > 0
+        return not refining and not self.voice.transcription_lock.locked()
 
     def server_close(self):
         super().server_close()
@@ -146,6 +164,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.authority or self.headers.get("Origin") != f"http://{self.authority}":
             self.reply_json(403, {"error": "Submit requests from the local app."})
             return
+        if self.path == "/api/translate/warmup":
+            self.warmup_translation()
+            return
         if self.path == "/api/voice/warmup":
             if self.headers.get("Content-Length", "0") != "0":
                 self.reply_json(400, {"error": "Invalid warmup request."})
@@ -169,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/voice/transcribe":
             self.transcribe_audio()
             return
-        if self.path not in ("/api/translate", "/api/voice/refine"):
+        if self.path not in ("/api/translate", "/api/translate/stream", "/api/voice/refine"):
             self.reply_json(404, {"error": "Endpoint not found."})
             return
         if self.headers.get_content_type() != "application/json":
@@ -194,11 +215,26 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("Accept") == "application/x-ndjson":
                     self.reply_refinement(refinement_payload(payload.get("text"), stream=True), record_id)
                     return
-                output = refine_prompt(payload.get("text"))
+                self.server.begin_refinement()
+                try:
+                    output = refine_prompt(payload.get("text"))
+                finally:
+                    self.server.end_refinement()
                 if record_id:
                     save_refinement(record_id, output["prompt"])
             else:
-                output = {"translation": translate(payload.get("text"), payload.get("source"), payload.get("target"))}
+                wants_stream = (
+                    self.path == "/api/translate/stream"
+                    or "application/x-ndjson" in (self.headers.get("Accept") or "")
+                    or payload.get("stream") is True
+                )
+                if wants_stream:
+                    req_payload = translation_payload(
+                        payload.get("text"), payload.get("source"), payload.get("target"), stream=True,
+                    )
+                    self.reply_translation(req_payload)
+                    return
+                output = translate_with_metrics(payload.get("text"), payload.get("source"), payload.get("target"))
         except (TranslationError, LibraryError) as error:
             self.reply_json(error.status, {"error": str(error)})
         except (ValueError, RecursionError):
@@ -207,6 +243,83 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(408, {"error": "The request timed out. Try again."})
         else:
             self.reply_json(200, output)
+
+    def warmup_translation(self):
+        text_bytes = 0
+        intent = "idle"
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if size < 0 or size > 4096:
+                self.reply_json(400, {"error": "Invalid warmup request."})
+                return
+            if size > 0:
+                if self.headers.get_content_type() != "application/json":
+                    self.reply_json(415, {"error": "Invalid warmup request."})
+                    return
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    self.reply_json(400, {"error": "Invalid warmup request."})
+                    return
+                data = json.loads(body.decode("utf-8"))
+                if not isinstance(data, dict):
+                    self.reply_json(400, {"error": "Invalid warmup request."})
+                    return
+                raw_bytes = data.get("textBytes", 0)
+                if isinstance(raw_bytes, bool) or not isinstance(raw_bytes, int) or raw_bytes < 0:
+                    self.reply_json(400, {"error": "Invalid warmup request."})
+                    return
+                raw_intent = data.get("intent", "idle")
+                if raw_intent not in ("idle", "input"):
+                    self.reply_json(400, {"error": "Invalid warmup request."})
+                    return
+                text_bytes = raw_bytes
+                intent = raw_intent
+        except (ValueError, UnicodeError):
+            self.reply_json(400, {"error": "Invalid warmup request."})
+            return
+        except socket.timeout:
+            self.reply_json(408, {"error": "The request timed out. Try again."})
+            return
+
+        status = warm_translator_async(
+            text_bytes=text_bytes,
+            allow_evict=(intent == "input"),
+            can_run=self.server.can_prewarm_translator,
+        )
+        self.reply_json(202, status)
+
+    def reply_translation(self, payload):
+        connected = True
+
+        def send_event(event):
+            nonlocal connected
+            if connected:
+                try:
+                    self.wfile.write(json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, socket.timeout):
+                    connected = False
+
+        events = stream_translation(payload)
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            try:
+                for event in events:
+                    send_event(event)
+                    if not connected:
+                        break
+            except TranslationError as error:
+                send_event({"error": str(error)})
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+        finally:
+            events.close()
 
     def reply_refinement(self, payload, record_id):
         connected = True
@@ -223,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
         events = stream_refinement(payload)
         parts = []
         self.close_connection = True
+        self.server.begin_refinement()
         try:
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -245,6 +359,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             events.close()
+            self.server.end_refinement()
 
     def transcribe_audio(self):
         mime_type = self.headers.get_content_type()

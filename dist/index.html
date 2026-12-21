@@ -91,10 +91,13 @@
 
       <div class="action-bar">
         <div class="model"><span>Model</span> TranslateGemma 4B</div>
-        <button id="translate" class="primary-button" type="submit" disabled>
-          <span id="translate-label">Translate</span>
-          <kbd aria-hidden="true">⌘ ↵</kbd>
-        </button>
+        <div class="action-controls">
+          <div id="translate-timings" class="voice-timings translate-timings" aria-live="polite"></div>
+          <button id="translate" class="primary-button" type="submit" disabled>
+            <span id="translate-label">Translate</span>
+            <kbd aria-hidden="true">⌘ ↵</kbd>
+          </button>
+        </div>
       </div>
     </form>
 
